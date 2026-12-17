@@ -1,0 +1,88 @@
+# Message keys whose text keeps the name "Bulwark".
+#
+# rebrand.py replaces "Bulwark" with "Sylli Mail" in every text of
+# locales/*/common.json and locales/*/plain.json EXCEPT the keys below. These
+# texts are about Bulwark's own phone and desktop apps and Bulwark's hosted
+# services, which really exist under Bulwark's name. Calling them "Sylli Mail"
+# would tell users that we make those apps, which we don't.
+#
+# One full dotted key per line; "#" starts a comment. A key that no locale
+# file has any more is reported as a warning (upstream renamed or dropped it).
+# After a Bulwark upgrade, compare this list with the rebrand output.
+
+# --- Bulwark's phone app: sign-in handed from this page to the app ---
+login.mobile_handoff.title
+login.mobile_handoff.description
+
+# --- Bulwark's phone app: QR code sign-in ("the Bulwark Mail app") ---
+settings.security.link_device.description
+settings.security.link_device.instructions
+
+# --- Bulwark's hosted push relay (a Bulwark service; off with NO_THIRD_PARTY_TRAFFIC=true) ---
+settings.notifications.push.description
+settings.notifications.push.relay_desc
+
+# --- Bulwark Lite, another edition of Bulwark (never shown by this server build) ---
+settings.notifications.push.status_lite
+
+# --- Bulwark's desktop app: menus, closing, spell-check dictionary, import, tray ---
+desktopUi.menu.about
+desktopUi.closing.unsent_one
+desktopUi.closing.unsent_many
+desktopUi.spellcheck.offer
+desktopImport.find_hint
+desktopMenuBar.tray_open
+desktopMenuBar.tray_quit
+desktopMenuBar.tray_exit
+
+# --- Bulwark's desktop app: sign-in through the browser (pages this server shows the desktop app) ---
+desktop_browser_sign_in.no_browser
+desktop_browser_sign_in.handoff_banner
+desktop_browser_sign_in.consent_title
+desktop_browser_sign_in.consent_description
+desktop_browser_sign_in.page_done
+desktop_browser_sign_in.page_failed
+desktop_browser_sign_in.page_link_used
+desktop_browser_sign_in.page_intro
+desktop_browser_sign_in.page_no_answer
+
+# --- Bulwark's desktop app: how it connects ("Use my organisation's Bulwark") ---
+ux_p3_settings.connection.title
+ux_p3_settings.connection.message
+ux_p3_settings.connection.org_link
+ux_p3_settings.sign_in_page.open_app
+
+# --- Bulwark's desktop app: its own updates ---
+desktop_updates.version_label
+desktop_updates.status_idle
+desktop_updates.status_available_per_machine
+desktop_updates.status_older
+desktop_updates.status_error
+desktop_updates.status_refused
+desktop_updates.shell_available
+desktop_updates.shell_ready_title
+desktop_updates.shell_available_title
+desktop_updates.shell_none_title
+desktop_updates.shell_failed_title
+desktop_updates.shell_older_title
+
+# --- Bulwark's desktop app: "Bulwark Files" drive in Windows File Explorer ---
+files_sync_extra.flush.go_note_drive
+files_sync_extra.drive.start_at_login
+files_sync_extra.drive.start_at_login_why
+files_sync_extra.drive.closed_warning
+files_sync_extra.drive.where
+files_sync_extra.drive.where_letter
+files_sync_extra.drive.letter_note
+files_sync_extra.tray.idle
+files_sync_extra.tray.syncing
+files_sync_extra.tray.paused
+files_sync_extra.tray.offline
+files_sync_extra.tray.question
+files_sync_extra.tray.error
+
+# --- Bulwark's desktop app: its crash reports ---
+desktopTelemetry.crash_memory
+desktopTelemetry.instance_note
+desktopTelemetry.url_description
+desktopTelemetry.files_description

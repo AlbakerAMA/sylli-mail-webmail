@@ -1,0 +1,17 @@
+# Exact strings in the built UI that may keep the word "Bulwark".
+#
+# check_bundle.py fails the build when "Bulwark" appears in the image's
+# .next/static, .next/server or public outside: a URL, a text kept on purpose
+# by rebrand/keep-keys.txt, or a line of this file.
+#
+# Format: one exact string per line (it must contain "Bulwark"; it allows the
+# "Bulwark" inside it, wherever that string appears). "re:" starts a Python
+# regular expression, "skip:" a glob of paths not to scan. "#" lines are
+# comments: every group says why its strings are not shown to our users.
+# After a Bulwark upgrade the check lists anything new; entries that matched
+# nothing are listed as stale.
+
+# --- Bulwark's own logo files, kept in public/branding/ but not used: the
+#     compose file points every logo setting at our sylli-mail-*.svg files.
+skip:public/branding/Bulwark_*
+/branding/Bulwark_

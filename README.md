@@ -1,0 +1,95 @@
+# sylli-mail-webmail
+
+The webmail of **Sylli Mail** is [Bulwark Webmail](https://github.com/bulwarkmail/webmail)
+(GNU AGPL-3.0), built from Bulwark's official source with **only text and logo changes**:
+
+1. In Bulwark's UI text files (`locales/*/common.json` and `locales/*/plain.json`), the product name
+   "Bulwark Webmail", "Bulwark Mail" and "Bulwark" becomes "Sylli Mail" ([`rebrand/rebrand.py`](rebrand/rebrand.py)).
+2. Our logo files ([`branding/`](branding/)) are added to Bulwark's `public/branding/`.
+
+No program code is changed. Bulwark's own `Dockerfile` builds the image, unmodified. This repository holds
+everything needed to rebuild the image, as the AGPL asks: the build workflow, the rebrand script and its lists,
+and the logos.
+
+The image: `ghcr.io/albakerama/sylli-mail-webmail:<bulwark version>-sylli.<n>`, for example `1.23.0-sylli.1`.
+
+## What stays "Bulwark", and why
+
+- **Bulwark's phone and desktop apps and hosted services.** Texts about the Bulwark Mail phone app (QR sign-in,
+  sign-in handed to the app), the Bulwark desktop app (tray, updates, "Bulwark Files", sign-in through the browser,
+  "Use my organisation's Bulwark") and Bulwark's hosted push relay keep Bulwark's name, because those apps and
+  services exist under that name and we don't make them. The keys are listed in
+  [`rebrand/keep-keys.txt`](rebrand/keep-keys.txt).
+- **Things users don't read as text:** URLs (`bulwarkmail.org`), lowercase ids, header names, file names of
+  Bulwark's own logos, and the other strings listed with a reason in
+  [`check/allowed-strings.txt`](check/allowed-strings.txt).
+
+After every build, [`check/check_bundle.py`](check/check_bundle.py) searches the built UI (`.next/static`,
+`.next/server`, `public`) for "Bulwark" and fails the build if it finds it anywhere else. So "no Bulwark left"
+is checked for every release, not assumed.
+
+## How a build runs
+
+[`.github/workflows/build.yml`](.github/workflows/build.yml), on GitHub Actions (manually, or on every push to
+`main`):
+
+1. checks out `bulwarkmail/webmail` at the exact tag (input `bulwark_tag`, default `1.23.0`);
+2. runs `rebrand/rebrand.py`, which prints how many texts changed per locale and fails if it finds no "Bulwark"
+   at all (that would mean Bulwark changed its file layout);
+3. copies `branding/*.svg` to `public/branding/`;
+4. `docker build` with Bulwark's `Dockerfile` (`GIT_COMMIT` = the upstream commit);
+5. checks the built UI for "Bulwark" (above);
+6. smoke test: starts the image with `APP_NAME="Sylli Mail"` and checks that the sign-in page answers 200 and
+   shows our name;
+7. pushes `ghcr.io/albakerama/sylli-mail-webmail:<tag>-sylli.<n>` (input `build_number`, default `1`) and writes
+   the digest in the run's summary. An existing tag is never replaced unless `replace_existing` is set.
+
+### Rebuild for a new Bulwark release
+
+1. Run the workflow ("Run workflow" on the Actions tab) with the new `bulwark_tag` and `build_number` `1`, or
+   bump the defaults in the workflow and push.
+2. If the rebrand step warns about a keep-key that no longer exists, or the check lists new "Bulwark" text,
+   classify it: rename it (nothing to do: it's renamed unless listed), keep it (add the key to
+   `rebrand/keep-keys.txt` if it's about Bulwark's apps), or allow it with a reason in
+   `check/allowed-strings.txt` if users never see it.
+3. Use the new image on staging first.
+
+### Run the scripts locally
+
+```sh
+git clone --branch 1.23.0 https://github.com/bulwarkmail/webmail upstream
+python3 rebrand/rebrand.py upstream --dry-run      # counts only
+python3 rebrand/rebrand.py upstream                # changes the files
+```
+
+Python 3.8 or later, standard library only.
+
+## Settings the image is run with
+
+The image is Bulwark, so every Bulwark setting works. For our name and logos:
+
+```env
+APP_NAME=Sylli Mail
+FAVICON_URL=/branding/sylli-mail-icon.svg
+PWA_ICON_URL=/branding/sylli-mail-icon.svg
+APP_LOGO_LIGHT_URL=/branding/sylli-mail-logo-light.svg
+APP_LOGO_DARK_URL=/branding/sylli-mail-logo-dark.svg
+LOGIN_LOGO_LIGHT_URL=/branding/sylli-mail-logo-light.svg
+LOGIN_LOGO_DARK_URL=/branding/sylli-mail-logo-dark.svg
+SOURCE_CODE_URL=https://github.com/AlbakerAMA/sylli-mail-webmail
+```
+
+## Logo
+
+A simple text wordmark for now: `branding/sylli-mail-logo-light.svg` (for light backgrounds),
+`branding/sylli-mail-logo-dark.svg` (for dark backgrounds) and `branding/sylli-mail-icon.svg` (square icon,
+favicon and home-screen icon). The letters are outlines of [Lexend](https://www.lexend.com/) (SIL Open Font
+License 1.1), so they look the same without the font installed; `branding/tools/make-logo.py` regenerates them.
+
+## Licence
+
+Bulwark Webmail is Copyright (C) 2025-2026 Bulwark Project Authors, licensed under the GNU Affero General Public
+License version 3 only, with an additional permission described in
+[its LICENSE](https://github.com/bulwarkmail/webmail/blob/main/LICENSE). The published image contains Bulwark and
+is distributed under the [GNU AGPL-3.0](LICENSE). The files in this repository are also under the GNU AGPL-3.0.
+"Bulwark" is the name of the upstream project; this build is not made or endorsed by the Bulwark project.

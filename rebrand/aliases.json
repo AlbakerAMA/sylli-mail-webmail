@@ -1,0 +1,10 @@
+{
+  "_comment": "Other spellings of the product name in some translations, replaced like \"Bulwark\" (same keep-keys). Exact text, per locale.",
+  "he": {
+    "Bolwark Mail": "Sylli Mail",
+    "Bolwark": "Sylli Mail"
+  },
+  "uk": {
+    "Оплот веб-пошти": "Sylli Mail"
+  }
+}

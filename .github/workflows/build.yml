@@ -1,0 +1,197 @@
+# Builds ghcr.io/albakerama/sylli-mail-webmail:<bulwark tag>-sylli.<n>:
+# Bulwark's official source at an exact tag, with only our text and logo
+# changes, built with Bulwark's own Dockerfile, checked, then pushed.
+name: build
+
+on:
+  workflow_dispatch:
+    inputs:
+      bulwark_tag:
+        description: "Bulwark release tag (github.com/bulwarkmail/webmail)"
+        required: true
+        default: "1.23.0"
+      build_number:
+        description: "Our build number n in <tag>-sylli.<n>"
+        required: true
+        default: "1"
+      replace_existing:
+        description: "Push even if that image tag already exists (normally: bump the build number)"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Defaults for push events (no inputs); keep in step with the inputs above.
+  BULWARK_TAG: ${{ inputs.bulwark_tag || '1.23.0' }}
+  BUILD_NUMBER: ${{ inputs.build_number || '1' }}
+  APP_NAME: Sylli Mail
+  IMAGE: ghcr.io/albakerama/sylli-mail-webmail
+  BUILD_HEAP_MB: "6144"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check inputs
+        run: |
+          [[ "$BULWARK_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bulwark_tag must look like 1.23.0"; exit 1; }
+          [[ "$BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo "::error::build_number must be a positive number"; exit 1; }
+          echo "TAG=${BULWARK_TAG}-sylli.${BUILD_NUMBER}" >> "$GITHUB_ENV"
+
+      - name: Check out this repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: build
+          persist-credentials: false
+
+      - name: Check out Bulwark at the exact tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: bulwarkmail/webmail
+          ref: refs/tags/${{ env.BULWARK_TAG }}
+          path: upstream
+          persist-credentials: false
+
+      - name: Record the upstream commit
+        run: |
+          commit=$(git -C upstream rev-parse HEAD)
+          echo "UPSTREAM_COMMIT=$commit" >> "$GITHUB_ENV"
+          {
+            echo "## sylli-mail-webmail ${TAG}"
+            echo
+            echo "- Bulwark tag: [\`${BULWARK_TAG}\`](https://github.com/bulwarkmail/webmail/tree/${BULWARK_TAG}), commit \`${commit}\`"
+            echo "- This repo: \`${GITHUB_SHA}\`"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Rebrand the UI text
+        run: python3 build/rebrand/rebrand.py upstream --name "$APP_NAME" --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Add our logo files
+        run: |
+          cp build/branding/*.svg upstream/public/branding/
+          ls -l upstream/public/branding/
+
+      - name: Show what changed in the upstream source
+        run: |
+          git -C upstream status --short
+          git -C upstream diff --stat | tail -1
+
+      - name: Build with Bulwark's own Dockerfile
+        run: |
+          docker build upstream \
+            --file upstream/Dockerfile \
+            --build-arg GIT_COMMIT="$UPSTREAM_COMMIT" \
+            --build-arg BUILD_HEAP_MB="$BUILD_HEAP_MB" \
+            --label org.opencontainers.image.title="Sylli Mail Webmail" \
+            --label org.opencontainers.image.description="Bulwark Webmail ${BULWARK_TAG} with Sylli Mail text and logos" \
+            --label org.opencontainers.image.source="https://github.com/${GITHUB_REPOSITORY}" \
+            --label org.opencontainers.image.url="https://github.com/${GITHUB_REPOSITORY}" \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" \
+            --label org.opencontainers.image.version="$TAG" \
+            --label org.opencontainers.image.licenses="AGPL-3.0-only" \
+            --label org.opencontainers.image.vendor="Sylli" \
+            --label org.opencontainers.image.base.name="github.com/bulwarkmail/webmail@${BULWARK_TAG}" \
+            --label si.sylli.upstream.commit="$UPSTREAM_COMMIT" \
+            --tag "candidate:${TAG}"
+
+      - name: Extract the built UI from the image
+        run: |
+          cid=$(docker create "candidate:${TAG}")
+          mkdir -p extracted/.next
+          docker cp "$cid:/app/.next/static" extracted/.next/static
+          docker cp "$cid:/app/.next/server" extracted/.next/server
+          docker cp "$cid:/app/public" extracted/public
+          docker rm "$cid"
+          du -sh extracted/.next/static extracted/.next/server extracted/public
+
+      - name: Check for "Bulwark" left in the built UI
+        run: |
+          python3 build/check/check_bundle.py \
+            extracted/.next/static extracted/.next/server extracted/public \
+            --allowed build/check/allowed-strings.txt \
+            --locales upstream/locales \
+            --keep-keys build/rebrand/keep-keys.txt \
+            --report bundle-check.txt \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Smoke test (sign-in page answers 200 with our name)
+        run: |
+          docker run -d --name smoke -p 127.0.0.1:3000:3000 \
+            -e APP_NAME="$APP_NAME" \
+            -e JMAP_SERVER_URL="https://mail.example.invalid" \
+            -e SESSION_SECRET="$(openssl rand -hex 32)" \
+            -e NO_THIRD_PARTY_TRAFFIC=true \
+            -e BULWARK_TELEMETRY=off \
+            -e BULWARK_UPDATE_CHECK=off \
+            -e BULWARK_LICENSE_SYNC=off \
+            -e FAVICON_URL=/branding/sylli-mail-icon.svg \
+            -e PWA_ICON_URL=/branding/sylli-mail-icon.svg \
+            -e APP_LOGO_LIGHT_URL=/branding/sylli-mail-logo-light.svg \
+            -e APP_LOGO_DARK_URL=/branding/sylli-mail-logo-dark.svg \
+            -e LOGIN_LOGO_LIGHT_URL=/branding/sylli-mail-logo-light.svg \
+            -e LOGIN_LOGO_DARK_URL=/branding/sylli-mail-logo-dark.svg \
+            "candidate:${TAG}"
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:3000/api/health/live >/dev/null 2>&1 && break
+            sleep 2
+          done
+          code=$(curl -sS -L -o signin.html -w '%{http_code} %{url_effective}' \
+            -H 'Accept-Language: en' http://127.0.0.1:3000/)
+          echo "sign-in page: $code"
+          [[ "$code" == 200\ * ]] || { docker logs smoke | tail -50; echo "::error::sign-in page did not answer 200"; exit 1; }
+          grep -q "$APP_NAME" signin.html || { echo "::error::sign-in page does not show '$APP_NAME'"; exit 1; }
+          for f in sylli-mail-icon.svg sylli-mail-logo-light.svg sylli-mail-logo-dark.svg; do
+            curl -fsS -o /dev/null "http://127.0.0.1:3000/branding/$f" || { echo "::error::/branding/$f not served"; exit 1; }
+          done
+          mkdir -p smoke-page && cp signin.html smoke-page/
+          python3 build/check/check_bundle.py smoke-page \
+            --allowed build/check/allowed-strings.txt \
+            --locales upstream/locales --keep-keys build/rebrand/keep-keys.txt
+          echo "- Smoke test: sign-in page \`${code}\` with \"$APP_NAME\"; logos served" >> "$GITHUB_STEP_SUMMARY"
+          docker rm -f smoke
+
+      - name: Keep the check report and built UI for inspection
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundle-check-${{ env.TAG }}
+          path: |
+            bundle-check.txt
+            signin.html
+            extracted/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Push the image
+        run: |
+          echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if docker manifest inspect "${IMAGE}:${TAG}" >/dev/null 2>&1 && [[ "$REPLACE" != "true" ]]; then
+            echo "::warning::${IMAGE}:${TAG} already exists; not replaced. Bump build_number for a new image."
+            echo "- Not pushed: \`${IMAGE}:${TAG}\` already exists" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          docker tag "candidate:${TAG}" "${IMAGE}:${TAG}"
+          docker push "${IMAGE}:${TAG}"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "${IMAGE}:${TAG}")
+          echo "Pushed $digest"
+          {
+            echo "### Image"
+            echo
+            echo "- Tag: \`${IMAGE}:${TAG}\`"
+            echo "- Digest: \`${digest#*@}\`"
+            echo "- Pull: \`docker pull ${digest}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPLACE: ${{ inputs.replace_existing && 'true' || 'false' }}
