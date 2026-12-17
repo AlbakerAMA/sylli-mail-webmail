@@ -1,6 +1,7 @@
 # Builds ghcr.io/albakerama/sylli-mail-webmail:<bulwark tag>-sylli.<n>:
 # Bulwark's official source at an exact tag, with only our text and logo
-# changes, built with Bulwark's own Dockerfile, checked, then pushed.
+# changes and the patches in patches/ (one: hide the phone-app QR sign-in),
+# built with Bulwark's own Dockerfile, checked, then pushed.
 name: build
 
 on:
@@ -13,7 +14,7 @@ on:
       build_number:
         description: "Our build number n in <tag>-sylli.<n>"
         required: true
-        default: "1"
+        default: "2"
       replace_existing:
         description: "Push even if that image tag already exists (normally: bump the build number)"
         type: boolean
@@ -32,13 +33,64 @@ concurrency:
 env:
   # Defaults for push events (no inputs); keep in step with the inputs above.
   BULWARK_TAG: ${{ inputs.bulwark_tag || '1.23.0' }}
-  BUILD_NUMBER: ${{ inputs.build_number || '1' }}
+  BUILD_NUMBER: ${{ inputs.build_number || '2' }}
   APP_NAME: Sylli Mail
   IMAGE: ghcr.io/albakerama/sylli-mail-webmail
   BUILD_HEAP_MB: "6144"
 
 jobs:
+  # Bulwark's own unit tests for the screens our patches touch, run on the
+  # patched source, in the Node image Bulwark's Dockerfile pins.
+  patched-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check inputs
+        run: |
+          [[ "$BULWARK_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bulwark_tag must look like 1.23.0"; exit 1; }
+
+      - name: Check out this repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: build
+          persist-credentials: false
+
+      - name: Check out Bulwark at the exact tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: bulwarkmail/webmail
+          ref: refs/tags/${{ env.BULWARK_TAG }}
+          path: upstream
+          persist-credentials: false
+
+      - name: Apply our patches (fails if one doesn't apply cleanly)
+        run: |
+          shopt -s nullglob
+          for p in build/patches/*.patch; do
+            echo "Applying $p"
+            git -C upstream apply --check --verbose "$GITHUB_WORKSPACE/$p"
+            git -C upstream apply "$GITHUB_WORKSPACE/$p"
+          done
+
+      - name: Run Bulwark's tests for Settings > Security and the settings search
+        run: |
+          node_image=$(grep -m1 -oE 'node:[^ ]+@sha256:[0-9a-f]{64}' upstream/Dockerfile)
+          echo "Node image: $node_image"
+          docker run --rm -v "$GITHUB_WORKSPACE/upstream:/app" -w /app "$node_image" sh -c '
+            SENTRYCLI_SKIP_DOWNLOAD=1 npm ci --no-audit --no-fund >/dev/null &&
+            npx vitest run \
+              components/settings/__tests__/account-security-signin.test.tsx \
+              components/settings/__tests__/account-security-mail-apps.test.tsx \
+              components/settings/__tests__/account-security-encryption.test.tsx \
+              components/__tests__/form-labels-security.test.tsx \
+              components/settings/__tests__/settings-search-advanced.test.tsx \
+              components/settings/__tests__/settings-search-anchors.test.tsx \
+              components/settings/__tests__/settings-section-links.test.tsx \
+              lib/__tests__/settings-search.test.ts \
+              lib/__tests__/settings-search-addresses.test.ts'
+
   build:
+    needs: patched-tests
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -82,6 +134,15 @@ jobs:
           cp build/branding/*.svg upstream/public/branding/
           ls -l upstream/public/branding/
 
+      - name: Apply our patches (fails if one doesn't apply cleanly)
+        run: |
+          shopt -s nullglob
+          for p in build/patches/*.patch; do
+            echo "Applying $p"
+            git -C upstream apply --check --verbose "$GITHUB_WORKSPACE/$p"
+            git -C upstream apply "$GITHUB_WORKSPACE/$p"
+          done
+
       - name: Show what changed in the upstream source
         run: |
           git -C upstream status --short
@@ -114,6 +175,15 @@ jobs:
           docker cp "$cid:/app/public" extracted/public
           docker rm "$cid"
           du -sh extracted/.next/static extracted/.next/server extracted/public
+
+      - name: Check the phone-app QR sign-in is gone from the browser code
+        run: |
+          # Only Settings > Security's QR section calls this route from the browser.
+          if grep -rl "auth/pair/create" extracted/.next/static; then
+            echo "::error::the phone-app QR sign-in is still in the browser bundle (patches/0001)"
+            exit 1
+          fi
+          echo "- Phone-app QR sign-in: not in the browser bundle" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check for "Bulwark" left in the built UI
         run: |

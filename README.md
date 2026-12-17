@@ -1,29 +1,35 @@
 # sylli-mail-webmail
 
 The webmail of **Sylli Mail** is [Bulwark Webmail](https://github.com/bulwarkmail/webmail)
-(GNU AGPL-3.0), built from Bulwark's official source with **only text and logo changes**:
+(GNU AGPL-3.0), built from Bulwark's official source with **text and logo changes and one small patch**:
 
 1. In Bulwark's UI text files (`locales/*/common.json` and `locales/*/plain.json`), the product name
    "Bulwark Webmail", "Bulwark Mail" and "Bulwark" becomes "Sylli Mail" ([`rebrand/rebrand.py`](rebrand/rebrand.py)).
 2. Our logo files ([`branding/`](branding/)) are added to Bulwark's `public/branding/`.
+3. One patch, [`patches/0001-hide-phone-app-qr-sign-in.patch`](patches/0001-hide-phone-app-qr-sign-in.patch)
+   (15 lines removed, 2 files), hides the QR code sign-in for Bulwark's phone app in Settings > Security. That
+   section tells users to sign in to "the Bulwark Mail app", an app we don't offer, and no Bulwark setting hides
+   it. The patch also removes its entry from the settings search. The build fails if the patch doesn't apply
+   cleanly, so a new Bulwark release can't bring the section back unnoticed.
 
-No program code is changed. Bulwark's own `Dockerfile` builds the image, unmodified. This repository holds
+No other program code is changed. Bulwark's own `Dockerfile` builds the image, unmodified. This repository holds
 everything needed to rebuild the image, as the AGPL asks: the build workflow, the rebrand script and its lists,
-and the logos.
+the patch and the logos.
 
-The image: `ghcr.io/albakerama/sylli-mail-webmail:<bulwark version>-sylli.<n>`, for example `1.23.0-sylli.1`.
+The image: `ghcr.io/albakerama/sylli-mail-webmail:<bulwark version>-sylli.<n>`, for example `1.23.0-sylli.2`.
 
 ## What stays "Bulwark", and why
 
-- **Bulwark's phone and desktop apps and hosted services.** Texts about the Bulwark Mail phone app (QR sign-in,
-  sign-in handed to the app), the Bulwark desktop app (tray, updates, "Bulwark Files", sign-in through the browser,
+- **Bulwark's phone and desktop apps and hosted services.** Texts about the Bulwark Mail phone app (sign-in
+  handed to the app; the QR sign-in texts stay in the text files but the section is hidden by the patch), the Bulwark desktop app (tray, updates, "Bulwark Files", sign-in through the browser,
   "Use my organisation's Bulwark") and Bulwark's hosted push relay keep Bulwark's name, because those apps and
   services exist under that name and we don't make them. The keys are listed in
   [`rebrand/keep-keys.txt`](rebrand/keep-keys.txt).
 - **Things users don't read as text:** URLs (`bulwarkmail.org`), lowercase ids, header names, file names of
   Bulwark's own logos, the admin console (for operators only), plugin docs, demo data, and the other strings
   listed with a reason in [`check/allowed-strings.txt`](check/allowed-strings.txt). These live in Bulwark's
-  program code, not its text files, so changing them would mean changing code, which this build doesn't do.
+  program code, not its text files, so changing them would mean changing code, which this build does only for
+  the one patch above.
 - **Known gaps:** a few code strings users *can* see (the default theme's author, the OAuth client name shown by
   Stalwart, read-receipt and phishing-report fields, a sender in the settings mini-game) are listed in the "GAP"
   group of that file, so they stay visible and on record.
@@ -41,22 +47,28 @@ is checked for every release, not assumed.
 2. runs `rebrand/rebrand.py`, which prints how many texts changed per locale and fails if it finds no "Bulwark"
    at all (that would mean Bulwark changed its file layout);
 3. copies `branding/*.svg` to `public/branding/`;
-4. `docker build` with Bulwark's `Dockerfile` (`GIT_COMMIT` = the upstream commit);
-5. checks the built UI for "Bulwark" (above);
-6. smoke test: starts the image with `APP_NAME="Sylli Mail"` and checks that the sign-in page answers 200 and
+4. applies `patches/*.patch` with `git apply` and stops if one doesn't apply cleanly. A separate job applies the
+   patches and runs Bulwark's own unit tests for Settings > Security and the settings search; the image is
+   built only if they pass;
+5. `docker build` with Bulwark's `Dockerfile` (`GIT_COMMIT` = the upstream commit);
+6. checks that the phone-app QR sign-in is not in the browser code, and checks the built UI for "Bulwark"
+   (above);
+7. smoke test: starts the image with `APP_NAME="Sylli Mail"` and checks that the sign-in page answers 200 and
    shows our name;
-7. pushes `ghcr.io/albakerama/sylli-mail-webmail:<tag>-sylli.<n>` (input `build_number`, default `1`) and writes
+8. pushes `ghcr.io/albakerama/sylli-mail-webmail:<tag>-sylli.<n>` (input `build_number`, default `2`) and writes
    the digest in the run's summary. An existing tag is never replaced unless `replace_existing` is set.
 
 ### Rebuild for a new Bulwark release
 
 1. Run the workflow ("Run workflow" on the Actions tab) with the new `bulwark_tag` and `build_number` `1`, or
    bump the defaults in the workflow and push.
-2. If the rebrand step warns about a keep-key that no longer exists, or the check lists new "Bulwark" text,
+2. If the patch no longer applies, redo it against the new release (same lines: the two places Settings >
+   Security renders `LinkDeviceSection`, its import and its settings-search entry) and check it the same way.
+3. If the rebrand step warns about a keep-key that no longer exists, or the check lists new "Bulwark" text,
    classify it: rename it (nothing to do: it's renamed unless listed), keep it (add the key to
    `rebrand/keep-keys.txt` if it's about Bulwark's apps), or allow it with a reason in
    `check/allowed-strings.txt` if users never see it.
-3. Use the new image on staging first.
+4. Use the new image on staging first.
 
 ### Run the scripts locally
 

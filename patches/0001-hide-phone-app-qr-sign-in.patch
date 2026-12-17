@@ -1,0 +1,75 @@
+Hide the QR sign-in for Bulwark's phone app in Settings > Security.
+
+Why: that section says "Sign in to the Bulwark Mail app on your phone" and
+sends users to Bulwark's own app, which we don't offer. No Bulwark setting
+hides it (it shows in every web build), so the owner decided on 17 Dec 2026
+to hide it. This is the only code change in our build.
+
+What: removes the two places Settings > Security renders LinkDeviceSection,
+the import of it (and of IS_DESKTOP_BUILD, used only there), and the
+settings-search entry "Link the mobile app", which would otherwise lead to a
+section that is no longer there. link-device-section.tsx itself, the rest of
+the Devices section and the /api/auth/pair routes are unchanged.
+
+Applied by .github/workflows/build.yml with `git apply`; the build fails if
+it doesn't apply cleanly (for example after a Bulwark upgrade), so the
+section can't come back unnoticed.
+
+diff --git a/components/settings/account-security-settings.tsx b/components/settings/account-security-settings.tsx
+index 1984997..30a0c6d 100644
+--- a/components/settings/account-security-settings.tsx
++++ b/components/settings/account-security-settings.tsx
+@@ -1,7 +1,6 @@
+ 'use client';
+ 
+ import { useState, useEffect } from 'react';
+-import { IS_DESKTOP_BUILD } from '@/lib/desktop/flag';
+ import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard';
+ import { useTranslations } from 'next-intl';
+ import QRCode from 'qrcode';
+@@ -26,7 +25,6 @@ import { IconButton } from '@/components/ui/icon-button';
+ import { useConfirmDialog } from '@/hooks/use-confirm-dialog';
+ import { MailAppsSetup } from './mail-apps-setup';
+ import { MaskedAddressesSection } from './masked-addresses-section';
+-import { LinkDeviceSection } from './link-device-section';
+ import { SectionLoading, SectionTitle, useLabelIds } from './security-section-parts';
+ 
+ function PasswordChangeSection() {
+@@ -911,12 +909,6 @@ export function AccountSecuritySettings() {
+       <SettingsSection id="devices" title={t('title')} description={t('description')}>
+         {!IS_LITE ? (
+           <div className="space-y-6">
+-            {!IS_DESKTOP_BUILD && (
+-              <>
+-                <LinkDeviceSection />
+-                <div className="border-t border-border" />
+-              </>
+-            )}
+             <div className="text-sm text-muted-foreground" dangerouslySetInnerHTML={{ __html: sanitizeI18nHtml(t.raw('not_available')) }} />
+           </div>
+         ) : (
+@@ -955,12 +947,6 @@ export function AccountSecuritySettings() {
+         description={withoutPassword ? t('description') : t('sections.devices_description')}
+       >
+         <div className="space-y-6">
+-          {!IS_LITE && !IS_DESKTOP_BUILD && (
+-            <>
+-              <LinkDeviceSection />
+-              <div className="border-t border-border" />
+-            </>
+-          )}
+           <MailAppsSetup />
+           <div className="border-t border-border" />
+           <AppPasswordsSection />
+diff --git a/lib/settings-search.ts b/lib/settings-search.ts
+index 3709e0a..2b38267 100644
+--- a/lib/settings-search.ts
++++ b/lib/settings-search.ts
+@@ -358,7 +358,6 @@ export const tabSearchEntries: Record<Tab, SettingsSearchEntry[]> = {
+     { label: 'settings.security.api_keys.title', advanced: true },
+     { label: 'settings.security.encryption.section_title', advanced: true },
+     { label: 'settings.security.email_client.title' },
+-    { label: 'settings.security.link_device.title' },
+   ],
+   sharing: [
+     { label: 'delegates.title' },
