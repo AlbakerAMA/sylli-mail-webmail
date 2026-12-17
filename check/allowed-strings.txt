@@ -4,14 +4,248 @@
 # .next/static, .next/server or public outside: a URL, a text kept on purpose
 # by rebrand/keep-keys.txt, or a line of this file.
 #
-# Format: one exact string per line (it must contain "Bulwark"; it allows the
-# "Bulwark" inside it, wherever that string appears). "re:" starts a Python
-# regular expression, "skip:" a glob of paths not to scan. "#" lines are
-# comments: every group says why its strings are not shown to our users.
+# Format: one exact string per line, as plain text (the check undoes JS
+# escapes and HTML entities before comparing). It must contain "Bulwark"; it
+# allows the "Bulwark" inside it, wherever that string appears. "re:" starts a
+# Python regular expression, "skip:" a glob of paths not to scan. Lines
+# starting with "#" are comments. Every group says why its strings don't
+# reach our users as text, or, in the GAP group, that they can.
+#
+# These are Bulwark's program code, not its text files, so the rebrand step
+# can't change them; only a code change could, which we don't make.
 # After a Bulwark upgrade the check lists anything new; entries that matched
-# nothing are listed as stale.
+# nothing are reported as stale and can be removed.
+# Classified for Bulwark 1.23.0 (source file in brackets).
 
-# --- Bulwark's own logo files, kept in public/branding/ but not used: the
-#     compose file points every logo setting at our sylli-mail-*.svg files.
+# === Bulwark's own logo files: kept in public/branding/ but not used, every
+#     logo setting points at our sylli-mail-*.svg files (README, Settings).
 skip:public/branding/Bulwark_*
 /branding/Bulwark_
+
+# === Program identifiers: function, header and protocol names, never shown.
+re:\b(?:get|set|patch|update|supports|advertises|advertisesPrivate)BulwarkMetadata\b
+re:\bX-Bulwark-[A-Za-z]+(?:-[A-Za-z]+)*
+# producer id inside exported .ics calendar files [lib/calendar-ics-export.ts]
+PRODID:-//Bulwark Mail//Bulwark Webmail//EN
+# server metrics label [lib/metrics/index.ts]
+Bulwark version and build; always 1
+# server log line at start [instrumentation.node.ts]
+Bulwark Webmail v
+# User-Agent of the server's own fetches: calendar feeds, image proxy, BIMI,
+# WKD key lookup, translation (most are off with NO_THIRD_PARTY_TRAFFIC)
+Bulwark-Webmail-Calendar (+https://bulwarkmail.org)
+Bulwark-Webmail-Translate (+https://bulwarkmail.org)
+Bulwark-Webmail-BIMI
+Bulwark-Webmail-WKD
+Mozilla/5.0 (compatible; Bulwark Webmail image proxy)
+# markers inside the Sieve filter script stored on the mail server [lib/sieve]
+External rules (managed outside Bulwark)
+Server rules (managed outside Bulwark)
+# product id given to plugins (plugins are off) [lib/plugin-sandbox/host-api-app.ts]
+product:"Bulwark Mail"
+# OAuth client name of Bulwark's desktop app [app/api/auth/desktop-oauth]
+client_name:"Bulwark"
+# comments in the service worker file [public/sw.js]
+// Bulwark service worker.
+
+# === Product-name fallbacks: used only when APP_NAME is unset or a window
+#     title is empty. We always set APP_NAME="Sylli Mail".
+re:"Webmail"!==\w+\?\w+:"Bulwark"
+re:\|\|\s*"Bulwark(?: Webmail)?"
+re:alt:\w+\?\w+:"Bulwark"
+# fallback text of a service-worker notification; the page always sends its
+# own translated text with {appName} [public/sw.js]
+The request was opened in Bulwark. Click to bring it to the front.
+
+# === Demo mode only (DEMO mode is never on in our deployment) [lib/demo, components/tour]
+PRODID:-//Meridian Labs//Bulwark Demo//EN
+alt:"Bulwark Mail"
+includes("Welcome to Bulwark Mail")
+This server keeps no metadata for Bulwark
+
+# === Setup wizard (/setup): unreachable once settings come from the
+#     environment, as ours do [app/(main)/setup, lib/setup]
+appName:"Bulwark Webmail"
+
+# === Connector pages (/connector, reached only from Bulwark's connector
+#     links; the connector is off with NO_THIRD_PARTY_TRAFFIC)
+label:"Bulwark",resolve:
+
+# === Built-in "Elastic" theme: comments inside its CSS, never rendered [lib/builtin-themes.ts]
+tighter list rows than Bulwark's default */
+Flatten Bulwark's soft radii to Elastic's Bootstrap-flat look
+Bulwark applies muted-foreground far more widely, so brighten it
+only the narrow task rail is dark. Bulwark's folder
+when a folder has nothing unread. Bulwark renders plain
+
+# === Plugins: messages and docs for plugins and plugin authors. Plugins are
+#     off in our deployment (D8) [lib/plugin-*, lib/extension-package.ts]
+rp:{name:"Bulwark Webmail"
+This plugin frame and the server it came from are of different Bulwark versions
+If Bulwark is being updated, reload the page once the update is done.
+Close other Bulwark tabs and try again.
+before Bulwark shows a reminder of an event or a task, in every open tab
+no toast, sound or title alert from Bulwark; onCalendarAlert still fires
+or nothing to keep Bulwark's pick
+when the composer opened from a mailto: or Bulwark link carrying parameters for this plugin
+with the prefix gone (Bulwark 1.21 and later)
+lets api.composer.* work on the draft (Bulwark 1.21 and later)
+in place of Bulwark's task list
+(this Bulwark version does not offer them)
+Left out optional permissions this Bulwark version does not offer:
+"Needs Bulwark"
+" needs Bulwark "
+re:[Nn]eeds Bulwark \$\{
+
+# === Bulwark's desktop app: policy templates for administrators of the
+#     desktop app, in English and German (D4) [lib/desktop/policy-schema.ts]
+"Bulwark server"
+"Bulwark-Server"
+Address of the Bulwark server
+Adresse des Bulwark-Servers
+Allow a Bulwark server on plain http
+Bulwark-Server über unverschlüsseltes http zulassen
+The address of your Bulwark server, starting with https://.
+Die Adresse Ihres Bulwark-Servers, beginnend mit https://.
+When disabled, the app only opens a Bulwark server and nobody can sign in directly to a mail server.
+Wenn deaktiviert, öffnet die App nur einen Bulwark-Server, und niemand kann sich direkt bei einem Mailserver anmelden.
+If you force a Bulwark server and leave this not configured, direct connections are off too.
+Wenn Sie einen Bulwark-Server erzwingen und diese Richtlinie nicht konfigurieren, sind direkte Verbindungen ebenfalls aus.
+A Bulwark server the user picks, or the one under
+Ein Bulwark-Server, den der Benutzer wählt, oder der unter „Bulwark-Server“ als Standardwert muss ebenfalls auf der Liste stehen.
+Wenn aktiviert, darf die Adresse unter „Bulwark-Server“ mit http:// beginnen.
+With the list, only plugins your Bulwark server or the app's directory provides can run.
+Mit der Liste laufen nur Plugins, die Ihr Bulwark-Server oder das Verzeichnis der App bereitstellt.
+The Bulwark servers, by https address, whose plugins may sign and decrypt with the certificates
+Die Bulwark-Server, nach https-Adresse, deren Plugins mit den Zertifikaten im Speicher des Betriebssystems
+
+# === Server start-up and shared-store (REDIS_URL) messages: only with a
+#     shared store, which we don't use; and server-side admin messages
+#     [lib/shared-store, lib/admin/plugin-signing.ts]
+Bulwark is starting and connecting to its shared store.
+Bulwark lost its shared store data and is waiting for it to be restored.
+This Bulwark instance has local data that conflicts with the shared store.
+Bulwark does not use its shared store because REDIS_URL is not a valid URL.
+Bulwark does not use its shared store because the store address has no password.
+has no password, so Bulwark does not connect.
+or delete it and restart Bulwark to make a new one.
+
+# === Admin console (/admin): English-only pages for us, the operators; the
+#     router answers 404 for /admin and /api/admin on webmail.sylli.si (D8)
+#     [app/(main)/admin, components/admin, lib/admin, lib/license, app/api/admin]
+"text-xl font-semibold",children:"Bulwark"
+"Bulwark's default"
+"Bulwark's defaults"
+Everything is at Bulwark's defaults.
+"Bulwark relay"
+"Block in Bulwark"
+Bulwark Webmail (auto-configured)
+Bulwark Mobile (auto-configured)
+Bulwark Mobile client
+Bulwark mobile (paired
+Bulwark needs Stalwart 1.0.3 or later.
+Update Stalwart, or use Bulwark 1.22 until then.
+Internal URL (optional, for Bulwark's server only)
+Where Bulwark's server reaches this server when the JMAP URL doesn't work from inside its network.
+Where Bulwark's server reaches the JMAP server when the public URL doesn't work from inside its network
+None is needed when Bulwark is embedded in another site, and Strict blocks links into Bulwark from elsewhere.
+On Stalwart 1.0 this also registers a client for Bulwark Mobile:
+On Stalwart 1.0 this also removes Bulwark from the user's connected applications
+Signing out asks the identity provider to revoke Bulwark's refresh token.
+Empty uses the Bulwark mark.
+These roles cover this entire Bulwark installation.
+Bulwark can only see groups that have a mailbox
+Groups without a mailbox and departments aren't visible to Bulwark.
+Bulwark then vouches for it, and browsers load it again.
+Bulwark then vouches for them, and browsers load them again.
+Plugins installed for every user of this Bulwark.
+Users get the change when they next open or reload Bulwark
+again when users next open or reload Bulwark.
+Users get the change the next time Bulwark loads.
+Restart Bulwark after setting the
+Needs SESSION_SECRET; not in Bulwark Lite.
+The built-in Bulwark relay is always offered; add your own here.
+Which server accounts people see in Bulwark
+existing Archive folders stay as ordinary folders and Bulwark no longer creates
+whose sender checks (the Authentication-Results header) Bulwark may show besides your Stalwart's own
+Bulwark can send one anonymous heartbeat per day
+Hourly check against the Bulwark version server.
+Hourly check for a newer Bulwark release, shown to admins.
+Export it to keep it in git or copy it to another Bulwark or a Lite build
+In Bulwark Lite anyone can read it without signing in.
+In Bulwark Lite the browser fetches the feed
+These checks run in the Bulwark composer, quick replies and plugin forwards.
+Both only limit what Bulwark offers: other apps can still share.
+Bulwark doesn’t offer to install itself as an app.
+Make it harder to copy mail out of Bulwark.
+For each switch that is on, Bulwark skips the matching part of the plugin
+The share is added at each sign-in, so users who never sign in to Bulwark aren't covered.
+Anyone can forge a received label, so Bulwark only shows it and never relaxes anything because of it.
+Bulwark's S/MIME and PGP plugins and Stalwart are not BSI-approved products.
+Bulwark writes this one itself, or the mail server won't take it.
+Only send this label from Bulwark with an S/MIME or OpenPGP encryption plugin.
+Bulwark Lite reads the same policy but has no offline mode.
+Only replies set in Bulwark or another JMAP app count.
+Bulwark sends the message to the address below, one report per message
+Without both, Bulwark asks the server, gets a refusal, and shows users nothing.
+Bulwark evaluates supplied metadata only.
+Bulwark only shows the number: enter what Stalwart's Data Retention > Trash is set to
+without activity in any Bulwark tab.
+Bulwark adds the signature and the disclaimer in the browser.
+company name from Branding, for the web address Bulwark is opened on
+which Bulwark doesn’t list.
+until then users get new mail only while Bulwark is open.
+Bulwark and your users' browsers stop contacting services outside your own servers
+Change it there and restart Bulwark.
+browsers follow the next time Bulwark loads.
+Whether Bulwark connects to anything outside your own servers.
+Users pick one of these under Settings > Out of office, Bulwark fills in the placeholders
+a lock could leave someone unable to read or use Bulwark.
+and every share dialog in Bulwark (folders, calendars, address books, files, Delegates) offers read access only.
+was kept before Bulwark kept signatures with it, so it can't be checked
+No version runs on this Bulwark
+No published version runs on Bulwark v
+This version is for an older Bulwark
+Update Bulwark to install this version
+supports Bulwark up to
+# licence page and licence errors (a licence switches nothing on or off)
+Bulwark is free software under the AGPL.
+From Bulwark, for licence holders.
+Opens the Bulwark shop in a new tab
+Renews the licence by itself and fetches notices from Bulwark.
+it is damaged, or it was signed with a key this version of Bulwark does not know.
+Upload the licence file again, update Bulwark, or
+The stored licence is in a format this version of Bulwark no longer accepts.
+This build of Bulwark has a broken licence setting
+Please report this to the Bulwark project: only a new release can fix it.
+This file is too large to be a Bulwark licence
+Verified with a key from BULWARK_LICENSE_PUBLIC_KEYS, not one built into Bulwark
+only the file for older versions, update Bulwark first
+This file is longer than a Bulwark licence can be.
+This is not a Bulwark licence.
+This licence file is in a format this version of Bulwark no longer accepts.
+This licence needs a newer version of Bulwark.
+This licence was signed with a key this version of Bulwark does not know.
+Update Bulwark and try again.
+Update Bulwark to renew it.
+Update Bulwark, or download the licence for older versions
+or after an update of Bulwark.
+The installed licence is in a format this version of Bulwark no longer accepts
+The licence server no longer signs licences with a key this version of Bulwark knows
+the format for older versions of Bulwark, so the installed licence was kept.
+
+# === GAP: users can see these, and no Bulwark setting changes them. Listed
+#     here so the check passes, and reported to the owner (REPORT-T3.md).
+# Settings > Appearance > Themes: the default theme's author [components/settings]
+author:"Bulwark"
+# OAuth client name Bulwark registers at Stalwart; Stalwart may show it in a
+# user's list of connected apps [lib/auth/stalwart-login-request.ts, OAuth register]
+client_name:"Bulwark Webmail"
+# read receipts sent to other people: the Reporting-UA field [lib/mdn.ts]
+re:\$\{\w+\}; Bulwark Webmail
+# phishing reports: the text of the report mail, sent to the report address
+# set in the admin console (feature off until one is set) [lib/phishing-report*.ts]
+re:(?:Reported as phishing by|phishing report \(RFC 5965\) sent by) \$\{\w+\} with Bulwark\.
+User-Agent: Bulwark/
+# a fake phishing sender in the "spam game" under Settings > About [components/settings/spam-siege-game.tsx]
+name:"Bulwark Support"

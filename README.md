@@ -21,8 +21,12 @@ The image: `ghcr.io/albakerama/sylli-mail-webmail:<bulwark version>-sylli.<n>`, 
   services exist under that name and we don't make them. The keys are listed in
   [`rebrand/keep-keys.txt`](rebrand/keep-keys.txt).
 - **Things users don't read as text:** URLs (`bulwarkmail.org`), lowercase ids, header names, file names of
-  Bulwark's own logos, and the other strings listed with a reason in
-  [`check/allowed-strings.txt`](check/allowed-strings.txt).
+  Bulwark's own logos, the admin console (for operators only), plugin docs, demo data, and the other strings
+  listed with a reason in [`check/allowed-strings.txt`](check/allowed-strings.txt). These live in Bulwark's
+  program code, not its text files, so changing them would mean changing code, which this build doesn't do.
+- **Known gaps:** a few code strings users *can* see (the default theme's author, the OAuth client name shown by
+  Stalwart, read-receipt and phishing-report fields, a sender in the settings mini-game) are listed in the "GAP"
+  group of that file, so they stay visible and on record.
 
 After every build, [`check/check_bundle.py`](check/check_bundle.py) searches the built UI (`.next/static`,
 `.next/server`, `public`) for "Bulwark" and fails the build if it finds it anywhere else. So "no Bulwark left"

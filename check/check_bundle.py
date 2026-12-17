@@ -154,11 +154,17 @@ def main():
 
     exact, regexes, skips = load_allowed(args.allowed)
     needles = Needles()
+    # normalize() can also undo a backslash that is part of the text itself
+    # ("Documents\\Bulwark"), so each entry is matched in both forms.
     for s, src in exact:
         needles.add(s, src)
+        if normalize(s) != s:
+            needles.add(normalize(s), src)
     longest = 0
     for t in kept_texts(args.locales, args.keep_keys):
         needles.add(t, "keep-keys")
+        if normalize(t) != t:
+            needles.add(normalize(t), "keep-keys")
         longest = max(longest, len(t))
     longest = max([longest] + [len(e) for e, _ in exact])
     span = 2 * longest + 64  # raw chars each side; escapes make texts longer
