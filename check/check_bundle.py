@@ -14,8 +14,9 @@ when it is:
   * inside a URL (http:// or https://);
   * inside an exact string from --allowed (lines starting "re:" are regular
     expressions, "skip:" a glob of file paths not to scan);
-  * inside a text that rebrand.py kept on purpose (keep-keys), in any of the
-    escaped forms a bundler writes it in.
+  * inside a text that rebrand.py kept on purpose (keep-keys).
+Matching is done on the text around each occurrence with JS escapes and HTML
+entities undone, so allowlist entries are written as plain text.
 Everything else is listed and the exit code is 1. Python 3.8+, standard library.
 """
 import argparse
@@ -60,16 +61,32 @@ def flat(node, prefix=""):
         yield prefix, node
 
 
-def variants(text):
-    """The forms a text can take in a JS/JSON/HTML bundle."""
-    out = {text, html.escape(text, quote=True), html.escape(text, quote=False)}
-    for ascii_only in (False, True):
-        j = json.dumps(text, ensure_ascii=ascii_only)[1:-1]
-        out.add(j)
-        # webpack's JSON.parse('...') form, and a JSON string inside a JSON string
-        out.add(j.replace("\\", "\\\\").replace("'", "\\'"))
-        out.add(j.replace("\\", "\\\\").replace('"', '\\"'))
-    return {v for v in out if WORD in v}
+ESC_RE = re.compile(r"\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|u\{[0-9a-fA-F]+\}|.)", re.DOTALL)
+SIMPLE = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "v": "\v", "0": "\0"}
+MARK = "\U0010FFFD"  # private-use char, not in any bundle
+
+
+def _unescape_one(m):
+    e = m.group(1)
+    if e[0] in "xu" and len(e) > 1:
+        code = e[2:-1] if e.startswith("u{") else e[1:]
+        try:
+            return chr(int(code, 16))
+        except ValueError:
+            return e
+    return SIMPLE.get(e, e)
+
+
+def normalize(window):
+    """Undo the escaping a bundler and minifier put on a text: JS escapes
+    (\\xNN, \\uNNNN, doubled backslashes, \\" inside JSON inside JS) and HTML
+    entities. Applied a few times, since texts can be escaped twice."""
+    for _ in range(3):
+        new = ESC_RE.sub(_unescape_one, window)
+        if new == window:
+            break
+        window = new
+    return html.unescape(window)
 
 
 def kept_texts(locales, keep_keys_file):
@@ -139,9 +156,12 @@ def main():
     needles = Needles()
     for s, src in exact:
         needles.add(s, src)
+    longest = 0
     for t in kept_texts(args.locales, args.keep_keys):
-        for v in variants(t):
-            needles.add(v, "keep-keys")
+        needles.add(t, "keep-keys")
+        longest = max(longest, len(t))
+    longest = max([longest] + [len(e) for e, _ in exact])
+    span = 2 * longest + 64  # raw chars each side; escapes make texts longer
 
     used = defaultdict(int)
     findings = defaultdict(list)  # context -> [file]
@@ -155,20 +175,23 @@ def main():
             scanned += 1
             if WORD not in text:
                 continue
-            covered = []
-            for rx, src in regexes:
-                for m in rx.finditer(text):
-                    covered.append((m.start(), m.end(), src))
             pos = text.find(WORD)
             while pos >= 0:
                 total += 1
+                # Look at the text around this occurrence with escapes undone;
+                # MARK tracks where the occurrence ends up.
+                a = max(0, pos - span)
+                win = normalize(text[a:pos] + MARK + text[pos:pos + span])
+                at = win.index(MARK)
+                win = win[:at] + win[at + 1:]
                 src = None
-                if in_url(text, pos):
+                if in_url(win, at):
                     src = "url"
                 if src is None:
-                    src = next((s for a, b, s in covered if a <= pos and pos + len(WORD) <= b), None)
+                    src = next((s for rx, s in regexes for m in rx.finditer(win)
+                                if m.start() <= at and at + len(WORD) <= m.end()), None)
                 if src is None:
-                    src = needles.match(text, pos)
+                    src = needles.match(win, at)
                 if src:
                     used[src] += 1
                 else:
