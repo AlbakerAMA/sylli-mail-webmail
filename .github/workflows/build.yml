@@ -227,7 +227,7 @@ jobs:
           mkdir -p smoke-page && cp signin.html smoke-page/
           python3 build/check/check_bundle.py smoke-page \
             --allowed build/check/allowed-strings.txt \
-            --locales upstream/locales --keep-keys build/rebrand/keep-keys.txt
+            --locales upstream/locales --keep-keys build/rebrand/keep-keys.txt --no-stale
           echo "- Smoke test: sign-in page \`${code}\` with \"$APP_NAME\"; logos served" >> "$GITHUB_STEP_SUMMARY"
           docker rm -f smoke
 

@@ -150,6 +150,8 @@ def main():
     ap.add_argument("--keep-keys", type=Path, default=here.parent / "rebrand" / "keep-keys.txt")
     ap.add_argument("--report", type=Path)
     ap.add_argument("--summary", type=Path)
+    ap.add_argument("--no-stale", action="store_true",
+                    help="don't list unused allowlist entries (for checking a single page)")
     args = ap.parse_args()
 
     exact, regexes, skips = load_allowed(args.allowed)
@@ -211,7 +213,7 @@ def main():
              f"Not allowed: {sum(len(v) for v in findings.values())} occurrences in {len(findings)} distinct places."]
     unused = [src for _, src in exact + [(None, s) for _, s in regexes] if not used.get(src)]
     report = list(lines)
-    if unused:
+    if unused and not args.no_stale:
         report.append("Allowlist entries matched nothing (stale?): " + ", ".join(unused))
     for ctx, files in sorted(findings.items(), key=lambda kv: kv[1][0]):
         uniq = sorted(set(files))
