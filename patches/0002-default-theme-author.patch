@@ -1,0 +1,30 @@
+Show "Sylli Mail" as the author of the default theme.
+
+Why: Settings > Appearance > Themes showed the default theme as
+"Default / Bulwark". The author is a fixed text in the code, not a
+translation, so the rebrand script can't reach it, and no Bulwark setting
+changes it. The owner asked on 18 Dec 2026 for it to be fixed before launch.
+
+What: one line in components/settings/themes-settings.tsx, author="Bulwark"
+becomes author="Sylli Mail". A fixed text, not useConfig().appName: with the
+app name the card would read "Bulwark" until /api/config has loaded (that is
+what productName() falls back to), and the default theme is ours in every
+Sylli Mail build anyway. Built-in themes keep their own author "Built-in".
+
+Applied by .github/workflows/build.yml with `git apply`; the build fails if
+it doesn't apply cleanly, and the bundle check fails if author:"Bulwark"
+shows up in the built code again.
+
+diff --git a/components/settings/themes-settings.tsx b/components/settings/themes-settings.tsx
+index a0f8fa9..ca0213d 100644
+--- a/components/settings/themes-settings.tsx
++++ b/components/settings/themes-settings.tsx
+@@ -115,7 +115,7 @@ export function ThemesSettings({ embedded }: { embedded?: boolean } = {}) {
+               <ThemeCard
+                 key="default"
+                 name={t('default_name')}
+-                author="Bulwark"
++                author="Sylli Mail"
+                 isDefaultTheme
+                 variants={['light', 'dark']}
+                 isDark={isDark}

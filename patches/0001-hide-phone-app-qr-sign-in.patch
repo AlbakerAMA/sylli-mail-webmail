@@ -3,7 +3,7 @@ Hide the QR sign-in for Bulwark's phone app in Settings > Security.
 Why: that section says "Sign in to the Bulwark Mail app on your phone" and
 sends users to Bulwark's own app, which we don't offer. No Bulwark setting
 hides it (it shows in every web build), so the owner decided on 17 Dec 2026
-to hide it. This is the only code change in our build.
+to hide it.
 
 What: removes the two places Settings > Security renders LinkDeviceSection,
 the import of it (and of IS_DESKTOP_BUILD, used only there), and the

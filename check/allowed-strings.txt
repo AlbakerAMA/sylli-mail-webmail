@@ -12,8 +12,9 @@
 # reach our users as text, or, in the GAP group, that they can.
 #
 # These are Bulwark's program code, not its text files, so the rebrand step
-# can't change them; only a code change could, which we don't make (our one
-# patch, patches/0001, only hides the phone-app QR sign-in).
+# can't change them; only a code change could, and we keep those few: our
+# patches only hide the phone-app QR sign-in (patches/0001) and rename the
+# default theme's author (patches/0002).
 # After a Bulwark upgrade the check lists anything new; entries that matched
 # nothing are reported as stale and can be removed.
 # Classified for Bulwark 1.23.0 (source file in brackets).
@@ -237,8 +238,6 @@ the format for older versions of Bulwark, so the installed licence was kept.
 
 # === GAP: users can see these, and no Bulwark setting changes them. Listed
 #     here so the check passes, and reported to the owner (REPORT-T3.md).
-# Settings > Appearance > Themes: the default theme's author [components/settings]
-author:"Bulwark"
 # OAuth client name Bulwark registers at Stalwart; Stalwart may show it in a
 # user's list of connected apps [lib/auth/stalwart-login-request.ts, OAuth register]
 client_name:"Bulwark Webmail"

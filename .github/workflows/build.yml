@@ -1,6 +1,7 @@
 # Builds ghcr.io/albakerama/sylli-mail-webmail:<bulwark tag>-sylli.<n>:
 # Bulwark's official source at an exact tag, with only our text and logo
-# changes and the patches in patches/ (one: hide the phone-app QR sign-in),
+# changes and the patches in patches/ (hide the phone-app QR sign-in; the
+# default theme's author), our install pictures in place of Bulwark's demo ones,
 # built with Bulwark's own Dockerfile, checked, then pushed.
 name: build
 
@@ -14,7 +15,7 @@ on:
       build_number:
         description: "Our build number n in <tag>-sylli.<n>"
         required: true
-        default: "2"
+        default: "3"
       replace_existing:
         description: "Push even if that image tag already exists (normally: bump the build number)"
         type: boolean
@@ -33,7 +34,7 @@ concurrency:
 env:
   # Defaults for push events (no inputs); keep in step with the inputs above.
   BULWARK_TAG: ${{ inputs.bulwark_tag || '1.23.0' }}
-  BUILD_NUMBER: ${{ inputs.build_number || '2' }}
+  BUILD_NUMBER: ${{ inputs.build_number || '3' }}
   APP_NAME: Sylli Mail
   IMAGE: ghcr.io/albakerama/sylli-mail-webmail
   BUILD_HEAP_MB: "6144"
@@ -72,7 +73,7 @@ jobs:
             git -C upstream apply "$GITHUB_WORKSPACE/$p"
           done
 
-      - name: Run Bulwark's tests for Settings > Security and the settings search
+      - name: Run Bulwark's tests for Settings > Security, Themes and the settings search
         run: |
           node_image=$(grep -m1 -oE 'node:[^ ]+@sha256:[0-9a-f]{64}' upstream/Dockerfile)
           echo "Node image: $node_image"
@@ -86,6 +87,8 @@ jobs:
               components/settings/__tests__/settings-search-advanced.test.tsx \
               components/settings/__tests__/settings-search-anchors.test.tsx \
               components/settings/__tests__/settings-section-links.test.tsx \
+              components/settings/__tests__/themes-settings-collapse.test.tsx \
+              components/settings/__tests__/settings-page-wording.test.tsx \
               lib/__tests__/settings-search.test.ts \
               lib/__tests__/settings-search-addresses.test.ts'
 
@@ -129,10 +132,14 @@ jobs:
       - name: Rebrand the UI text
         run: python3 build/rebrand/rebrand.py upstream --name "$APP_NAME" --summary "$GITHUB_STEP_SUMMARY"
 
-      - name: Add our logo files
+      - name: Add our logo files and install pictures
         run: |
-          cp build/branding/*.svg upstream/public/branding/
-          ls -l upstream/public/branding/
+          cp build/branding/*.svg build/branding/*.png upstream/public/branding/
+          # Also over Bulwark's demo pictures, which the manifest falls back to
+          # when PWA_SCREENSHOT_*_URL is not set: they show a made-up mailbox.
+          cp build/branding/sylli-mail-screenshot-540x720.png upstream/public/screenshot-540x720.png
+          cp build/branding/sylli-mail-screenshot-1280x720.png upstream/public/screenshot-1280x720.png
+          ls -l upstream/public/branding/ upstream/public/screenshot-*.png
 
       - name: Apply our patches (fails if one doesn't apply cleanly)
         run: |
@@ -185,6 +192,22 @@ jobs:
           fi
           echo "- Phone-app QR sign-in: not in the browser bundle" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Check the default theme's author and the install pictures
+        run: |
+          # patches/0002. The bundle check below also fails on author:"Bulwark".
+          if ! grep -rqF 'author:"Sylli Mail"' extracted/.next/static; then
+            echo "::error::the default theme's author is not \"Sylli Mail\" in the browser bundle (patches/0002)"
+            exit 1
+          fi
+          # Every install picture in the image must be ours, byte for byte.
+          for size in 540x720 1280x720; do
+            ours="build/branding/sylli-mail-screenshot-${size}.png"
+            for f in "extracted/public/screenshot-${size}.png" "extracted/public/branding/sylli-mail-screenshot-${size}.png"; do
+              cmp -s "$ours" "$f" || { echo "::error::$f is not our install picture"; exit 1; }
+            done
+          done
+          echo "- Default theme author: Sylli Mail; install pictures: ours" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Check for "Bulwark" left in the built UI
         run: |
           python3 build/check/check_bundle.py \
@@ -211,6 +234,8 @@ jobs:
             -e APP_LOGO_DARK_URL=/branding/sylli-mail-logo-dark.svg \
             -e LOGIN_LOGO_LIGHT_URL=/branding/sylli-mail-logo-light.svg \
             -e LOGIN_LOGO_DARK_URL=/branding/sylli-mail-logo-dark.svg \
+            -e PWA_SCREENSHOT_MOBILE_URL=/branding/sylli-mail-screenshot-540x720.png \
+            -e PWA_SCREENSHOT_DESKTOP_URL=/branding/sylli-mail-screenshot-1280x720.png \
             "candidate:${TAG}"
           for i in $(seq 1 60); do
             curl -fsS http://127.0.0.1:3000/api/health/live >/dev/null 2>&1 && break
@@ -224,11 +249,28 @@ jobs:
           for f in sylli-mail-icon.svg sylli-mail-logo-light.svg sylli-mail-logo-dark.svg; do
             curl -fsS -o /dev/null "http://127.0.0.1:3000/branding/$f" || { echo "::error::/branding/$f not served"; exit 1; }
           done
-          mkdir -p smoke-page && cp signin.html smoke-page/
+          # The install pictures the manifest lists are ours, at the size it says.
+          curl -fsS -o manifest.json http://127.0.0.1:3000/manifest.webmanifest
+          python3 - <<'PY'
+          import json, struct, subprocess, sys
+          m = json.load(open("manifest.json"))
+          assert m["name"] == "Sylli Mail", m["name"]
+          shots = m["screenshots"]
+          assert len(shots) == 2, shots
+          for s in shots:
+              assert s["src"].startswith("/api/pwa-screenshot/"), s
+              png = subprocess.run(["curl", "-fsS", "http://127.0.0.1:3000" + s["src"]],
+                                   check=True, capture_output=True).stdout
+              assert png[:8] == b"\x89PNG\r\n\x1a\n", s
+              w, h = struct.unpack(">II", png[16:24])
+              assert f"{w}x{h}" == s["sizes"], (s, w, h)
+              print("ok", s["src"], s["sizes"], len(png), "bytes")
+          PY
+          mkdir -p smoke-page && cp signin.html manifest.json smoke-page/
           python3 build/check/check_bundle.py smoke-page \
             --allowed build/check/allowed-strings.txt \
             --locales upstream/locales --keep-keys build/rebrand/keep-keys.txt --no-stale
-          echo "- Smoke test: sign-in page \`${code}\` with \"$APP_NAME\"; logos served" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Smoke test: sign-in page \`${code}\` with \"$APP_NAME\"; logos served; manifest lists our install pictures" >> "$GITHUB_STEP_SUMMARY"
           docker rm -f smoke
 
       - name: Keep the check report and built UI for inspection
