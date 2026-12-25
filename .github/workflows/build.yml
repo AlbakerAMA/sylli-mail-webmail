@@ -1,7 +1,7 @@
 # Builds ghcr.io/albakerama/sylli-mail-webmail:<bulwark tag>-sylli.<n>:
 # Bulwark's official source at an exact tag, with only our text and logo
 # changes and the patches in patches/ (hide the phone-app QR sign-in; the
-# default theme's author), our install pictures in place of Bulwark's demo ones,
+# default theme's author; what a paused business reads), our install pictures in place of Bulwark's demo ones,
 # built with Bulwark's own Dockerfile, checked, then pushed.
 name: build
 
@@ -15,7 +15,7 @@ on:
       build_number:
         description: "Our build number n in <tag>-sylli.<n>"
         required: true
-        default: "3"
+        default: "4"
       replace_existing:
         description: "Push even if that image tag already exists (normally: bump the build number)"
         type: boolean
@@ -34,7 +34,7 @@ concurrency:
 env:
   # Defaults for push events (no inputs); keep in step with the inputs above.
   BULWARK_TAG: ${{ inputs.bulwark_tag || '1.23.0' }}
-  BUILD_NUMBER: ${{ inputs.build_number || '3' }}
+  BUILD_NUMBER: ${{ inputs.build_number || '4' }}
   APP_NAME: Sylli Mail
   IMAGE: ghcr.io/albakerama/sylli-mail-webmail
   BUILD_HEAP_MB: "6144"
@@ -73,7 +73,7 @@ jobs:
             git -C upstream apply "$GITHUB_WORKSPACE/$p"
           done
 
-      - name: Run Bulwark's tests for Settings > Security, Themes and the settings search
+      - name: Run Bulwark's tests for Settings > Security, Themes, the settings search and a send that fails, and ours
         run: |
           node_image=$(grep -m1 -oE 'node:[^ ]+@sha256:[0-9a-f]{64}' upstream/Dockerfile)
           echo "Node image: $node_image"
@@ -90,7 +90,13 @@ jobs:
               components/settings/__tests__/themes-settings-collapse.test.tsx \
               components/settings/__tests__/settings-page-wording.test.tsx \
               lib/__tests__/settings-search.test.ts \
-              lib/__tests__/settings-search-addresses.test.ts'
+              lib/__tests__/settings-search-addresses.test.ts \
+              lib/__tests__/sending-paused.test.ts \
+              lib/__tests__/send-failure-message.test.ts \
+              lib/__tests__/send-error-wording.test.ts \
+              components/email/__tests__/composer-send-errors.test.tsx \
+              components/email/__tests__/composer-send-failed.test.tsx \
+              components/email/__tests__/composer-send-refused.test.tsx'
 
   build:
     needs: patched-tests
@@ -207,6 +213,14 @@ jobs:
             done
           done
           echo "- Default theme author: Sylli Mail; install pictures: ours" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check that a paused business reads why it can't send
+        run: |
+          # patches/0003
+          if ! grep -rqF "Sending is paused for your business. Ask your admin." extracted/.next/static; then
+            echo "::error::the text for a paused business is not in the browser bundle (patches/0003)"
+            exit 1
+          fi
 
       - name: Check for "Bulwark" left in the built UI
         run: |
