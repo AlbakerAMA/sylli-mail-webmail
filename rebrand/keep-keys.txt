@@ -86,3 +86,54 @@ desktopTelemetry.crash_memory
 desktopTelemetry.instance_note
 desktopTelemetry.url_description
 desktopTelemetry.files_description
+
+# --- Bulwark's desktop app: how it connects (new in 1.26) ---
+desktopUi.settings.connection_description
+
+# --- Bulwark's public demo (never on here) ---
+demo_welcome.install
+
+# --- Since 1.25 the admin console's texts are in the text files too, so they are renamed like the rest (only we read them).
+#     Kept: what is Bulwark's own. Its licences and shop; a licence file attached to a mail (the line needs /api/admin,
+#     which our router answers with 404, so no user sees it)
+email_viewer.license_activation.label
+email_viewer.license_activation.prompt
+email_viewer.license_activation.activated
+email_viewer.license_activation.already_active
+email_viewer.license_activation.newer_active
+email_viewer.license_activation.sign_in_prompt
+admin.nav.descriptions.license
+admin.license.file_too_large
+admin.license.sync_renews
+admin.license.settings_damaged
+admin.license.free_note
+admin.license.retired_upload
+admin.license.retired_sync
+admin.license.invalid
+admin.license.get_licence_description
+admin.license.test_key_title
+admin.license.notices_description
+# ... its version server, statistics and push relay (all off here)
+admin.version.source_description
+admin.updater.codes.version_server_unreachable
+admin.org.third_party.builtin_version_check_used_by
+admin.telemetry.intro
+setup.security.telemetry
+admin.policy.relays_description
+admin.policy.relays_built_in_name
+# ... its phone app's sign-in at Stalwart
+admin.auth.done_mobile
+admin.auth.done_mobile_failed
+admin.auth.mobile_client
+# ... Bulwark's version numbers, which a plugin asks for
+admin.marketplace.no_version_runs_title
+admin.marketplace.needs_button
+admin.marketplace.for_older_bulwark
+admin.marketplace.update_bulwark
+admin.marketplace.needs_notice
+admin.marketplace.no_version_title
+admin.marketplace.newest_needs
+admin.marketplace.col_needs
+# ... Bulwark Lite, another edition
+admin.org.announcement.note
+admin.org.calendars.note_lite

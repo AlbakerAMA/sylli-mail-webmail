@@ -16,7 +16,7 @@ it doesn't apply cleanly (for example after a Bulwark upgrade), so the
 section can't come back unnoticed.
 
 diff --git a/components/settings/account-security-settings.tsx b/components/settings/account-security-settings.tsx
-index 1984997..30a0c6d 100644
+index 53e2e5d..ec58ba4 100644
 --- a/components/settings/account-security-settings.tsx
 +++ b/components/settings/account-security-settings.tsx
 @@ -1,7 +1,6 @@
@@ -25,17 +25,17 @@ index 1984997..30a0c6d 100644
  import { useState, useEffect } from 'react';
 -import { IS_DESKTOP_BUILD } from '@/lib/desktop/flag';
  import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard';
- import { useTranslations } from 'next-intl';
+ import { useFormatter, useTranslations } from 'next-intl';
  import QRCode from 'qrcode';
-@@ -26,7 +25,6 @@ import { IconButton } from '@/components/ui/icon-button';
- import { useConfirmDialog } from '@/hooks/use-confirm-dialog';
+@@ -27,7 +26,6 @@ import { TermInfo } from '@/components/ui/term';
+ import { IconButton } from '@/components/ui/icon-button';
  import { MailAppsSetup } from './mail-apps-setup';
  import { MaskedAddressesSection } from './masked-addresses-section';
 -import { LinkDeviceSection } from './link-device-section';
  import { SectionLoading, SectionTitle, useLabelIds } from './security-section-parts';
  
  function PasswordChangeSection() {
-@@ -911,12 +909,6 @@ export function AccountSecuritySettings() {
+@@ -955,12 +953,6 @@ export function AccountSecuritySettings() {
        <SettingsSection id="devices" title={t('title')} description={t('description')}>
          {!IS_LITE ? (
            <div className="space-y-6">
@@ -45,10 +45,10 @@ index 1984997..30a0c6d 100644
 -                <div className="border-t border-border" />
 -              </>
 -            )}
+             {canTurnTwoStepOff && <TotpSection turnOffOnly />}
              <div className="text-sm text-muted-foreground" dangerouslySetInnerHTML={{ __html: sanitizeI18nHtml(t.raw('not_available')) }} />
            </div>
-         ) : (
-@@ -955,12 +947,6 @@ export function AccountSecuritySettings() {
+@@ -1000,12 +992,6 @@ export function AccountSecuritySettings() {
          description={withoutPassword ? t('description') : t('sections.devices_description')}
        >
          <div className="space-y-6">
@@ -62,10 +62,10 @@ index 1984997..30a0c6d 100644
            <div className="border-t border-border" />
            <AppPasswordsSection />
 diff --git a/lib/settings-search.ts b/lib/settings-search.ts
-index 3709e0a..2b38267 100644
+index cb62835..401b813 100644
 --- a/lib/settings-search.ts
 +++ b/lib/settings-search.ts
-@@ -358,7 +358,6 @@ export const tabSearchEntries: Record<Tab, SettingsSearchEntry[]> = {
+@@ -376,7 +376,6 @@ export const tabSearchEntries: Record<Tab, SettingsSearchEntry[]> = {
      { label: 'settings.security.api_keys.title', advanced: true },
      { label: 'settings.security.encryption.section_title', advanced: true },
      { label: 'settings.security.email_client.title' },

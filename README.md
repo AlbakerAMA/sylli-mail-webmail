@@ -9,13 +9,14 @@ The webmail of **Sylli Mail** is [Bulwark Webmail](https://github.com/bulwarkmai
    The install pictures also replace Bulwark's own `public/screenshot-*.png`, which show a demo mailbox with a
    made-up person in it.
 3. One patch, [`patches/0001-hide-phone-app-qr-sign-in.patch`](patches/0001-hide-phone-app-qr-sign-in.patch)
-   (15 lines removed, 2 files), hides the QR code sign-in for Bulwark's phone app in Settings > Security. That
+   (2 files), hides the QR code sign-in for Bulwark's phone app in Settings > Security. That
    section tells users to sign in to "the Bulwark Mail app", an app we don't offer, and no Bulwark setting hides
    it. The patch also removes its entry from the settings search. The build fails if the patch doesn't apply
    cleanly, so a new Bulwark release can't bring the section back unnoticed.
 4. A second patch, [`patches/0002-default-theme-author.patch`](patches/0002-default-theme-author.patch)
-   (1 line), shows the default theme in Settings > Appearance > Themes as "Default / Sylli Mail" instead of
-   "Default / Bulwark". The author there is a fixed text in the code, which the rebrand can't reach.
+   (1 line), shows a theme without an author of its own, so the default one,
+   in Settings > Appearance > Themes as "Default / Sylli Mail" instead of "Default / Bulwark". The author there is a
+   fixed text in the code, which the rebrand can't reach.
 5. A third patch, [`patches/0003-sending-paused-text.patch`](patches/0003-sending-paused-text.patch)
    (2 files and a test), says "Sending is paused for your business. Ask your admin." when the mail server refuses a
    mail because the business's sending is paused. Without it people read the server's own answer under "Try again".
@@ -24,7 +25,7 @@ No other program code is changed. Bulwark's own `Dockerfile` builds the image, u
 everything needed to rebuild the image, as the AGPL asks: the build workflow, the rebrand script and its lists,
 the patches, the logos and the install pictures.
 
-The image: `ghcr.io/albakerama/sylli-mail-webmail:<bulwark version>-sylli.<n>`, for example `1.23.0-sylli.4`.
+The image: `ghcr.io/albakerama/sylli-mail-webmail:<bulwark version>-sylli.<n>`, for example `1.26.3-sylli.1`.
 
 ## What stays "Bulwark", and why
 
@@ -34,12 +35,15 @@ The image: `ghcr.io/albakerama/sylli-mail-webmail:<bulwark version>-sylli.<n>`, 
   services exist under that name and we don't make them. The keys are listed in
   [`rebrand/keep-keys.txt`](rebrand/keep-keys.txt).
 - **Things users don't read as text:** URLs (`bulwarkmail.org`), lowercase ids, header names, file names of
-  Bulwark's own logos, the admin console (for operators only), plugin docs, demo data, and the other strings
+  Bulwark's own logos, plugin docs, demo data, and the other strings
   listed with a reason in [`check/allowed-strings.txt`](check/allowed-strings.txt). These live in Bulwark's
   program code, not its text files, so changing them would mean changing code, which this build does only for
   the patches above.
+- **Parts of the admin console** (for operators only). Since Bulwark 1.26 its texts are in the text files too, so most of
+  it says "Sylli Mail" now. What is about Bulwark itself keeps the name: its licence, releases, updater, marketplace,
+  usage statistics and phone app (also in `rebrand/keep-keys.txt`).
 - **Known gaps:** a few code strings users *can* see (the OAuth client name shown by Stalwart, read-receipt and
-  phishing-report fields, a sender in the settings mini-game) are listed in the "GAP" group of that file, so they
+  phishing-report fields) are listed in the "GAP" group of that file, so they
   stay visible and on record.
 
 After every build, [`check/check_bundle.py`](check/check_bundle.py) searches the built UI (`.next/static`,
@@ -51,7 +55,7 @@ is checked for every release, not assumed.
 [`.github/workflows/build.yml`](.github/workflows/build.yml), on GitHub Actions (manually, or on every push to
 `main`):
 
-1. checks out `bulwarkmail/webmail` at the exact tag (input `bulwark_tag`, default `1.23.0`);
+1. checks out `bulwarkmail/webmail` at the exact tag (input `bulwark_tag`, default `1.26.3`);
 2. runs `rebrand/rebrand.py`, which prints how many texts changed per locale and fails if it finds no "Bulwark"
    at all (that would mean Bulwark changed its file layout);
 3. copies `branding/*.svg` and `branding/*.png` to `public/branding/`, and our install pictures over Bulwark's
@@ -64,7 +68,7 @@ is checked for every release, not assumed.
    "Sylli Mail", that every install picture in the image is ours, and checks the built UI for "Bulwark" (above);
 7. smoke test: starts the image with the settings below and checks that the sign-in page answers 200 and shows
    our name, that the help address reaches the browser, and that the manifest lists our install pictures at the right sizes;
-8. pushes `ghcr.io/albakerama/sylli-mail-webmail:<tag>-sylli.<n>` (input `build_number`, default `4`) and writes
+8. pushes `ghcr.io/albakerama/sylli-mail-webmail:<tag>-sylli.<n>` (input `build_number`, default `1`) and writes
    the digest in the run's summary. An existing tag is never replaced unless `replace_existing` is set.
 
 ### Rebuild for a new Bulwark release
@@ -73,7 +77,7 @@ is checked for every release, not assumed.
    bump the defaults in the workflow and push.
 2. If a patch no longer applies, redo it against the new release and check it the same way. 0001: the two
    places Settings > Security renders `LinkDeviceSection`, its import and its settings-search entry. 0002: the
-   `author` of the default `ThemeCard` in `components/settings/themes-settings.tsx`. 0003: the first lines of
+   fallback of `theme?.author` in `components/settings/themes-settings.tsx`. 0003: the first lines of
    `sendFailureMessage` and `composerSendErrorToast`.
 3. If the rebrand step warns about a keep-key that no longer exists, or the check lists new "Bulwark" text,
    classify it: rename it (nothing to do: it's renamed unless listed), keep it (add the key to
@@ -84,7 +88,7 @@ is checked for every release, not assumed.
 ### Run the scripts locally
 
 ```sh
-git clone --branch 1.23.0 https://github.com/bulwarkmail/webmail upstream
+git clone --branch 1.26.3 https://github.com/bulwarkmail/webmail upstream
 python3 rebrand/rebrand.py upstream --dry-run      # counts only
 python3 rebrand/rebrand.py upstream                # changes the files
 ```

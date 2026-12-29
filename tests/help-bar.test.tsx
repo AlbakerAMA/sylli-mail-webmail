@@ -25,7 +25,7 @@ const file = () => path.join(dir, 'policy.json');
 /** policy.json as the server reads it, and the browser with it. */
 async function serve(policy: object | null) {
   if (policy) writeFileSync(file(), JSON.stringify(policy)); else if (existsSync(file())) rmSync(file());
-  await configManager.reload();
+  await configManager.load();
   act(() => usePolicyStore.setState({ policy: configManager.getPolicy() }));
   return configManager.getPolicy();
 }
@@ -49,12 +49,10 @@ describe('the policy file with the bar', () => {
     const { organisation, ...others } = structuredClone(await serve(bar()));
     expect(others.features).toMatchObject({ pluginsEnabled: false, pluginsUploadEnabled: false });
     expect([others.pushRelays, others.pushRelayUrl]).toEqual([[], '']);
-    // Without a file Bulwark leaves out what is empty; a file it fills in.
-    const filled = structuredClone(await serve({}));
-    expect(others).toEqual({ ...filled, organisation: undefined });
-    for (const [key, value] of Object.entries(rest)) expect(others[key as keyof typeof others], key).toEqual(value);
-    expect({ ...organisation, announcement: null }).toEqual({ ...filled.organisation, announcement: null });
-    expect(before ?? null).toBeNull();
+    // From Bulwark 1.26 on, no file means the same as an empty one: everything filled in.
+    expect(others).toEqual(rest);
+    expect({ ...organisation, announcement: null }).toEqual({ ...before, announcement: null });
+    expect(before?.announcement?.text ?? {}).toEqual({});
   });
 
   it('taken away, the bar is gone', async () => {

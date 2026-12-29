@@ -14,19 +14,19 @@ Applied by .github/workflows/build.yml with `git apply`; the build fails if
 it doesn't apply cleanly.
 
 diff --git a/components/email/composer-send-error.ts b/components/email/composer-send-error.ts
-index 711056d..cddd93d 100644
+index a3e911a..075294d 100644
 --- a/components/email/composer-send-error.ts
 +++ b/components/email/composer-send-error.ts
-@@ -2,7 +2,7 @@ import { unconfirmedWithoutCopy } from "@/lib/outgoing/unconfirmed";
- import { isServerOutage } from "@/lib/jmap/offline-hooks";
+@@ -3,7 +3,7 @@ import { isServerOutage } from "@/lib/jmap/offline-hooks";
  import { RequestTimeoutError } from "@/lib/jmap/core/errors";
- import { RecipientsRejectedError, ScheduleTooLateError, SendUnconfirmedError, SubmissionQuotaError, formatRejectedRecipients } from "@/lib/jmap/email-submission";
+ import { RecipientsRejectedError, SendUnconfirmedError, SubmissionQuotaError, formatRejectedRecipients } from "@/lib/jmap/email-submission";
+ import { ScheduleTooLateError } from "@/lib/jmap/submission-limits";
 -import { sendFailureMessage } from "@/lib/send-failure-message";
 +import { SENDING_PAUSED, isSendingPaused, sendFailureMessage } from "@/lib/send-failure-message";
  
  /** Offline mode's refusals to keep a send (#523) and the text that explains each. */
  const OFFLINE_SEND_ERRORS: Record<string, string> = {
-@@ -23,6 +23,8 @@ export function composerSendErrorToast(
+@@ -24,6 +24,8 @@ export function composerSendErrorToast(
    err: unknown,
    { t, tViewer, tOffline, tOfflineNotes }: { t: Translate; tViewer: Translate; tOffline: Translate; tOfflineNotes: Translate },
  ): { title: string; options?: { message?: string } } {
@@ -69,10 +69,10 @@ index 0000000..627b837
 +  });
 +});
 diff --git a/lib/send-failure-message.ts b/lib/send-failure-message.ts
-index 4ef69b8..ff290fc 100644
+index d6de5cc..732e840 100644
 --- a/lib/send-failure-message.ts
 +++ b/lib/send-failure-message.ts
-@@ -21,6 +21,18 @@ export class SendCancelledCleanupError extends Error {
+@@ -22,6 +22,18 @@ export class SendCancelledCleanupError extends Error {
    }
  }
  
@@ -91,7 +91,7 @@ index 4ef69b8..ff290fc 100644
  /**
   * What to tell the user about a send (or reschedule) that failed, from the
   * `email_composer` messages. Most errors carry the server's own description;
-@@ -39,6 +51,7 @@ export class SendCancelledCleanupError extends Error {
+@@ -40,6 +52,7 @@ export class SendCancelledCleanupError extends Error {
   *   goes with it.
   */
  export function sendFailureMessage(error: unknown, t: Translate, tNotes?: Translate): string {
