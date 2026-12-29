@@ -73,8 +73,9 @@ jobs:
             git -C upstream apply "$GITHUB_WORKSPACE/$p"
           done
 
-      - name: Run Bulwark's tests for Settings > Security, Themes, the settings search and a send that fails, and ours
+      - name: Run Bulwark's tests for Settings > Security, Themes, the settings search, a send that fails and the help link and bar, and ours
         run: |
+          cp build/tests/help-bar.test.tsx upstream/components/org/__tests__/sylli-help-bar.test.tsx
           node_image=$(grep -m1 -oE 'node:[^ ]+@sha256:[0-9a-f]{64}' upstream/Dockerfile)
           echo "Node image: $node_image"
           docker run --rm -v "$GITHUB_WORKSPACE/upstream:/app" -w /app "$node_image" sh -c '
@@ -96,7 +97,12 @@ jobs:
               lib/__tests__/send-error-wording.test.ts \
               components/email/__tests__/composer-send-errors.test.tsx \
               components/email/__tests__/composer-send-failed.test.tsx \
-              components/email/__tests__/composer-send-refused.test.tsx'
+              components/email/__tests__/composer-send-refused.test.tsx \
+              components/org/__tests__/sylli-help-bar.test.tsx \
+              components/org/__tests__/org-announcement.test.tsx \
+              components/layout/__tests__/help-links.test.tsx \
+              lib/__tests__/org-announcement.test.ts \
+              lib/__tests__/config-route.test.ts'
 
   build:
     needs: patched-tests
@@ -238,6 +244,7 @@ jobs:
             -e APP_NAME="$APP_NAME" \
             -e JMAP_SERVER_URL="https://mail.example.invalid" \
             -e SESSION_SECRET="$(openssl rand -hex 32)" \
+            -e HELP_URL="https://help.example.invalid/help" \
             -e NO_THIRD_PARTY_TRAFFIC=true \
             -e BULWARK_TELEMETRY=off \
             -e BULWARK_UPDATE_CHECK=off \
@@ -263,6 +270,9 @@ jobs:
           for f in sylli-mail-icon.svg sylli-mail-logo-light.svg sylli-mail-logo-dark.svg; do
             curl -fsS -o /dev/null "http://127.0.0.1:3000/branding/$f" || { echo "::error::/branding/$f not served"; exit 1; }
           done
+          # The Help link comes from HELP_URL alone.
+          curl -fsS http://127.0.0.1:3000/api/config | grep -qF '"helpUrl":"https://help.example.invalid/help"' \
+            || { echo "::error::/api/config does not have the help address (HELP_URL)"; exit 1; }
           # The install pictures the manifest lists are ours, at the size it says.
           curl -fsS -o manifest.json http://127.0.0.1:3000/manifest.webmanifest
           python3 - <<'PY'

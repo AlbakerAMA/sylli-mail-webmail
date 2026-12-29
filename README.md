@@ -57,13 +57,13 @@ is checked for every release, not assumed.
 3. copies `branding/*.svg` and `branding/*.png` to `public/branding/`, and our install pictures over Bulwark's
    `public/screenshot-*.png`;
 4. applies `patches/*.patch` with `git apply` and stops if one doesn't apply cleanly. A separate job applies the
-   patches and runs Bulwark's own unit tests for Settings > Security, Themes, the settings search and a send that fails; the image
-   is built only if they pass;
+   patches and runs Bulwark's own unit tests for Settings > Security, Themes, the settings search, a send that fails and the
+   help link and bar, and our own [`tests/help-bar.test.tsx`](tests/help-bar.test.tsx); the image is built only if they pass;
 5. `docker build` with Bulwark's `Dockerfile` (`GIT_COMMIT` = the upstream commit);
 6. checks that the phone-app QR sign-in is not in the browser code, that the default theme's author is
    "Sylli Mail", that every install picture in the image is ours, and checks the built UI for "Bulwark" (above);
 7. smoke test: starts the image with the settings below and checks that the sign-in page answers 200 and shows
-   our name, and that the manifest lists our install pictures at the right sizes;
+   our name, that the help address reaches the browser, and that the manifest lists our install pictures at the right sizes;
 8. pushes `ghcr.io/albakerama/sylli-mail-webmail:<tag>-sylli.<n>` (input `build_number`, default `4`) and writes
    the digest in the run's summary. An existing tag is never replaced unless `replace_existing` is set.
 
@@ -107,6 +107,33 @@ PWA_SCREENSHOT_MOBILE_URL=/branding/sylli-mail-screenshot-540x720.png
 PWA_SCREENSHOT_DESKTOP_URL=/branding/sylli-mail-screenshot-1280x720.png
 SOURCE_CODE_URL=https://github.com/AlbakerAMA/sylli-mail-webmail
 ```
+
+### Help link and bar
+
+Two Bulwark settings lead people to help pages of your own; neither needs a patch, and without them nothing shows:
+
+- **Help link:** `HELP_URL=https://help.example.com/help` puts "Help" on the sign-in page, in Settings and in the account
+  menu. It opens in a new tab.
+- **Bar:** an announcement in `/app/data/admin/policy.json` shows one line above every app until the reader closes it. Closing
+  counts for that account in that browser, also after signing out. Another text or `id` shows it to everybody again. Bulwark reads
+  the file within seconds, without a restart; an open page follows within 15 minutes. What the file doesn't name keeps
+  Bulwark's default. Write it whole (to another name, then rename): from Bulwark 1.25.0 on, a file it can't read stops the webmail.
+
+```json
+{
+  "organisation": {
+    "announcement": {
+      "id": "help",
+      "severity": "info",
+      "text": { "en": "See how to set up your phone: https://help.example.com/help" },
+      "fallbackLocale": "en",
+      "dismissible": true
+    }
+  }
+}
+```
+
+[`tests/help-bar.test.tsx`](tests/help-bar.test.tsx) checks all this on every build.
 
 ## Logo
 
