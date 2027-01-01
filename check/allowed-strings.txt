@@ -17,7 +17,7 @@
 # default theme's author (patches/0002).
 # After a Bulwark upgrade the check lists anything new; entries that matched
 # nothing are reported as stale and can be removed.
-# Classified for Bulwark 1.26.3 (source file in brackets).
+# Classified for Bulwark 1.26.4 (source file in brackets).
 
 # === Bulwark's own logo files: kept in public/branding/ but not used, every
 #     logo setting points at our sylli-mail-*.svg files (README, Settings).
@@ -36,6 +36,7 @@ Bulwark Webmail v
 # server log only: warnings at start and about unreadable settings
 # [instrumentation.node.ts, lib/admin/session.ts, lib/admin/config-readable.ts]
 or use Node.js 24, and restart Bulwark.
+so the hidden .next folder is replaced too, and restart Bulwark.
 Set it to the number of reverse proxies in front of Bulwark.
 Cannot read the admin configuration, so Bulwark serves nothing until it can.
 # User-Agent of the server's own fetches: calendar feeds, image proxy, BIMI,
@@ -44,6 +45,7 @@ Bulwark-Webmail-Calendar (+https://bulwarkmail.org)
 Bulwark-Webmail-BIMI
 Bulwark-Webmail-WKD
 Mozilla/5.0 (compatible; Bulwark Webmail image proxy)
+Mozilla/5.0 (compatible; Bulwark Webmail signature images)
 # markers inside the Sieve filter script stored on the mail server [lib/sieve]
 External rules (managed outside Bulwark)
 Server rules (managed outside Bulwark)
@@ -53,6 +55,7 @@ product:"Bulwark Mail"
 client_name:"Bulwark"
 # comments in the service worker file [public/sw.js]
 // Bulwark service worker.
+Whether a window shows one of Bulwark's own pages
 
 # === Product-name fallbacks: used only when APP_NAME is unset or a window
 #     title is empty. We always set APP_NAME="Sylli Mail".
@@ -76,13 +79,6 @@ appName:"Bulwark Webmail"
 # === Connector pages (/connector, reached only from Bulwark's connector
 #     links; the connector is off with NO_THIRD_PARTY_TRAFFIC)
 label:"Bulwark",resolve:
-
-# === Built-in "Elastic" theme: comments inside its CSS, never rendered [lib/builtin-themes.ts]
-tighter list rows than Bulwark's default */
-Flatten Bulwark's soft radii to Elastic's Bootstrap-flat look
-Bulwark applies muted-foreground far more widely, so brighten it
-only the narrow task rail is dark. Bulwark's folder
-when a folder has nothing unread. Bulwark renders plain
 
 # === Plugins: messages and docs for plugins and plugin authors. Plugins are
 #     off in our deployment (D8) [lib/plugin-*, lib/extension-package.ts]

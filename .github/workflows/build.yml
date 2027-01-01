@@ -11,7 +11,7 @@ on:
       bulwark_tag:
         description: "Bulwark release tag (github.com/bulwarkmail/webmail)"
         required: true
-        default: "1.26.3"
+        default: "1.26.4"
       build_number:
         description: "Our build number n in <tag>-sylli.<n>"
         required: true
@@ -33,7 +33,7 @@ concurrency:
 
 env:
   # Defaults for push events (no inputs); keep in step with the inputs above.
-  BULWARK_TAG: ${{ inputs.bulwark_tag || '1.26.3' }}
+  BULWARK_TAG: ${{ inputs.bulwark_tag || '1.26.4' }}
   BUILD_NUMBER: ${{ inputs.build_number || '1' }}
   APP_NAME: Sylli Mail
   IMAGE: ghcr.io/albakerama/sylli-mail-webmail
@@ -48,7 +48,7 @@ jobs:
     steps:
       - name: Check inputs
         run: |
-          [[ "$BULWARK_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bulwark_tag must look like 1.26.3"; exit 1; }
+          [[ "$BULWARK_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bulwark_tag must look like 1.26.4"; exit 1; }
 
       - name: Check out this repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -108,7 +108,7 @@ jobs:
     steps:
       - name: Check inputs
         run: |
-          [[ "$BULWARK_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bulwark_tag must look like 1.26.3"; exit 1; }
+          [[ "$BULWARK_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bulwark_tag must look like 1.26.4"; exit 1; }
           [[ "$BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo "::error::build_number must be a positive number"; exit 1; }
           echo "TAG=${BULWARK_TAG}-sylli.${BUILD_NUMBER}" >> "$GITHUB_ENV"
 
@@ -200,6 +200,13 @@ jobs:
             exit 1
           fi
           echo "- Phone-app QR sign-in: not in the browser bundle" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check nothing leads to Bulwark's theme directory
+        run: |
+          if grep -rl "extensions.bulwarkmail.org/themes" extracted/.next/static; then
+            echo "::error::the link to the theme directory is still in the browser bundle (patches/0004)"
+            exit 1
+          fi
 
       - name: Check the default theme's author and the install pictures
         run: |

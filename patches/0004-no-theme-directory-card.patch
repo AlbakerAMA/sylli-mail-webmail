@@ -1,0 +1,123 @@
+Leave out the card that leads to Bulwark's theme directory.
+
+Why: since Bulwark 1.26.4 the list in Settings > Appearance > Themes ends
+with a card "More themes": a link to extensions.bulwarkmail.org and the words
+"Ask your administrator to add more". We don't offer that directory (the
+server may not contact it, and plugins are off), and no Bulwark setting hides
+the card while the themes themselves stay.
+
+What: the card and what only it used, in
+components/settings/themes-settings.tsx, and Bulwark's two tests of it, which
+become one that looks for its absence. The themes that come with Bulwark and
+"Customise colours" stay.
+
+Applied by .github/workflows/build.yml with `git apply` after 0002, which
+changes another line of the same file; the build fails if it doesn't apply
+cleanly, and if the address is in the browser code again.
+
+diff --git a/components/settings/__tests__/themes-settings-collapse.test.tsx b/components/settings/__tests__/themes-settings-collapse.test.tsx
+index a5cccf110..ead4c224a 100644
+--- a/components/settings/__tests__/themes-settings-collapse.test.tsx
++++ b/components/settings/__tests__/themes-settings-collapse.test.tsx
+@@ -57,22 +57,16 @@ describe('ThemesSettings collapse', () => {
+     expect(cardNames()).toContain(last.name);
+   });
+ 
+-  it('ends with a card that sends an administrator to the themes in the marketplace', () => {
+-    vi.mocked(useStalwartAdmin).mockReturnValue(true);
+-    render(<ThemesSettings />);
+-    expect(screen.queryByTestId('themes-more')).toBeNull();
+-    fireEvent.click(screen.getByTestId('themes-show-all'));
+-    fireEvent.click(screen.getByRole('button', { name: 'more_open' }));
+-    expect(openAdminConsole).toHaveBeenCalledWith('/admin/marketplace?type=theme');
+-  });
+-
+-  it('lets everybody else look at the directory and ask an administrator', () => {
+-    vi.mocked(useStalwartAdmin).mockReturnValue(false);
+-    render(<ThemesSettings />);
+-    fireEvent.click(screen.getByTestId('themes-show-all'));
+-    expect(screen.queryByRole('button', { name: 'more_open' })).toBeNull();
+-    expect(screen.getByRole('link', { name: 'more_browse' })).toHaveAttribute('href', 'https://extensions.bulwarkmail.org/themes');
+-    expect(screen.getByTestId('themes-more')).toHaveTextContent('more_ask');
++  it('leads nobody to the theme directory, an administrator neither', () => {
++    for (const admin of [true, false]) {
++      vi.mocked(useStalwartAdmin).mockReturnValue(admin);
++      const { unmount } = render(<ThemesSettings />);
++      fireEvent.click(screen.getByTestId('themes-show-all'));
++      expect(cardNames().length).toBeGreaterThan(3);
++      expect(screen.queryByTestId('themes-more')).toBeNull();
++      expect(screen.queryByRole('link')).toBeNull();
++      unmount();
++    }
+   });
+ 
+   it('names a theme that moved to the directory while it is waited for, until Default is picked', () => {
+diff --git a/components/settings/themes-settings.tsx b/components/settings/themes-settings.tsx
+index 7444b4990..0f0d98f87 100644
+--- a/components/settings/themes-settings.tsx
++++ b/components/settings/themes-settings.tsx
+@@ -9,16 +9,14 @@ import { useThemeStore } from '@/stores/theme-store';
+ import { ThemePreview } from './theme-preview';
+ import { ThemeCustomTokens } from './theme-custom-tokens';
+ import { useChooseTheme } from './use-choose-theme';
+-import { Check, Lock, ChevronDown, ChevronUp, ExternalLink } from '@/components/icons';
+-import { Button, TOUCH_HIT_AREA } from '@/components/ui/button';
+-import { cn } from '@/lib/cn';
++import { Check, Lock, ChevronDown, ChevronUp } from '@/components/icons';
++import { Button } from '@/components/ui/button';
+ import { useStalwartAdmin } from '@/hooks/use-stalwart-admin';
+ import { adminPath } from '@/lib/admin/admin-nav';
+ import { openAdminConsole } from '@/lib/admin/open-console';
+ 
+ /** Cards shown before "Show all": one row of the grid. */
+ const COLLAPSED_THEME_COUNT = 3;
+-const THEME_DIRECTORY_URL = 'https://extensions.bulwarkmail.org/themes';
+ import { usePolicyStore } from '@/stores/policy-store';
+ 
+ /**
+@@ -127,7 +125,6 @@ export function ThemesSettings() {
+             />
+           );
+         })}
+-        {!collapsed && !forcedThemeId && <MoreThemes />}
+       </div>
+       {arranging.map((theme) => <ThemeChanges key={theme.id} id={`${textId}-${theme.id}`} theme={theme} />)}
+ 
+@@ -174,37 +171,6 @@ function MovedTheme({ id, name }: { id: string; name: string }) {
+   );
+ }
+ 
+-/** The last card: where more themes come from. Everybody can look at them in the directory; an administrator installs them. */
+-function MoreThemes() {
+-  const t = useTranslations('settings.themes');
+-  const isAdmin = useStalwartAdmin();
+-  return (
+-    <div data-testid="themes-more">
+-      <div className="mb-2 grid aspect-[16/10] w-full place-items-center rounded-md border border-dashed border-border p-2">
+-        <a
+-          href={THEME_DIRECTORY_URL}
+-          target="_blank"
+-          rel="noopener noreferrer"
+-          data-button="outline"
+-          data-button-size="sm"
+-          className={cn('inline-flex min-h-8 items-center justify-center gap-1.5 rounded-md border border-input bg-background px-3 py-1 text-center text-xs font-medium transition-colors hover:bg-accent hover:text-accent-foreground', TOUCH_HIT_AREA)}
+-        >
+-          {t('more_browse')}
+-          <ExternalLink className="hidden size-3.5 shrink-0 @lg:block" aria-hidden="true" />
+-        </a>
+-      </div>
+-      <div className="text-sm font-medium text-foreground">{t('more')}</div>
+-      {isAdmin ? (
+-        <button type="button" className="block text-start text-xs text-primary hover:underline" onClick={() => openAdminConsole(`${adminPath('marketplace')}?type=theme`)}>
+-          {t('more_open')}
+-        </button>
+-      ) : (
+-        <p className="text-xs text-muted-foreground">{t('more_ask')}</p>
+-      )}
+-    </div>
+-  );
+-}
+-
+ /** What a theme arranges besides its colours, told before it is chosen. */
+ function ThemeChanges({ id, theme }: { id: string; theme: InstalledTheme }) {
+   const t = useTranslations('settings.themes');
