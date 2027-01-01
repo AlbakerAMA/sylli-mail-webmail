@@ -1,7 +1,7 @@
 # Builds ghcr.io/albakerama/sylli-mail-webmail:<bulwark tag>-sylli.<n>:
 # Bulwark's official source at an exact tag, with only our text and logo
 # changes and the patches in patches/ (hide the phone-app QR sign-in; the
-# default theme's author), our install pictures in place of Bulwark's demo ones,
+# default theme's author; what a paused business reads), our install pictures in place of Bulwark's demo ones,
 # built with Bulwark's own Dockerfile, checked, then pushed.
 name: build
 
@@ -11,11 +11,11 @@ on:
       bulwark_tag:
         description: "Bulwark release tag (github.com/bulwarkmail/webmail)"
         required: true
-        default: "1.23.0"
+        default: "1.26.4"
       build_number:
         description: "Our build number n in <tag>-sylli.<n>"
         required: true
-        default: "3"
+        default: "1"
       replace_existing:
         description: "Push even if that image tag already exists (normally: bump the build number)"
         type: boolean
@@ -33,8 +33,8 @@ concurrency:
 
 env:
   # Defaults for push events (no inputs); keep in step with the inputs above.
-  BULWARK_TAG: ${{ inputs.bulwark_tag || '1.23.0' }}
-  BUILD_NUMBER: ${{ inputs.build_number || '3' }}
+  BULWARK_TAG: ${{ inputs.bulwark_tag || '1.26.4' }}
+  BUILD_NUMBER: ${{ inputs.build_number || '1' }}
   APP_NAME: Sylli Mail
   IMAGE: ghcr.io/albakerama/sylli-mail-webmail
   BUILD_HEAP_MB: "6144"
@@ -48,7 +48,7 @@ jobs:
     steps:
       - name: Check inputs
         run: |
-          [[ "$BULWARK_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bulwark_tag must look like 1.23.0"; exit 1; }
+          [[ "$BULWARK_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bulwark_tag must look like 1.26.4"; exit 1; }
 
       - name: Check out this repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -73,8 +73,9 @@ jobs:
             git -C upstream apply "$GITHUB_WORKSPACE/$p"
           done
 
-      - name: Run Bulwark's tests for Settings > Security, Themes and the settings search
+      - name: Run Bulwark's tests for Settings > Security, Themes, the settings search, a send that fails and the help link and bar, and ours
         run: |
+          cp build/tests/help-bar.test.tsx upstream/components/org/__tests__/sylli-help-bar.test.tsx
           node_image=$(grep -m1 -oE 'node:[^ ]+@sha256:[0-9a-f]{64}' upstream/Dockerfile)
           echo "Node image: $node_image"
           docker run --rm -v "$GITHUB_WORKSPACE/upstream:/app" -w /app "$node_image" sh -c '
@@ -83,14 +84,22 @@ jobs:
               components/settings/__tests__/account-security-signin.test.tsx \
               components/settings/__tests__/account-security-mail-apps.test.tsx \
               components/settings/__tests__/account-security-encryption.test.tsx \
-              components/__tests__/form-labels-security.test.tsx \
+              components/__tests__/form-labels.test.tsx \
               components/settings/__tests__/settings-search-advanced.test.tsx \
               components/settings/__tests__/settings-search-anchors.test.tsx \
               components/settings/__tests__/settings-section-links.test.tsx \
               components/settings/__tests__/themes-settings-collapse.test.tsx \
               components/settings/__tests__/settings-page-wording.test.tsx \
               lib/__tests__/settings-search.test.ts \
-              lib/__tests__/settings-search-addresses.test.ts'
+              lib/__tests__/sending-paused.test.ts \
+              lib/__tests__/send-failure-message.test.ts \
+              components/email/__tests__/composer-send-failure.test.tsx \
+              components/email/__tests__/composer-send-outcomes.test.tsx \
+              components/org/__tests__/sylli-help-bar.test.tsx \
+              components/org/__tests__/org-announcement.test.tsx \
+              components/layout/__tests__/help-links.test.tsx \
+              lib/__tests__/org-announcement.test.ts \
+              lib/__tests__/config-route.test.ts'
 
   build:
     needs: patched-tests
@@ -99,7 +108,7 @@ jobs:
     steps:
       - name: Check inputs
         run: |
-          [[ "$BULWARK_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bulwark_tag must look like 1.23.0"; exit 1; }
+          [[ "$BULWARK_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bulwark_tag must look like 1.26.4"; exit 1; }
           [[ "$BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo "::error::build_number must be a positive number"; exit 1; }
           echo "TAG=${BULWARK_TAG}-sylli.${BUILD_NUMBER}" >> "$GITHUB_ENV"
 
@@ -192,10 +201,18 @@ jobs:
           fi
           echo "- Phone-app QR sign-in: not in the browser bundle" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Check nothing leads to Bulwark's theme directory
+        run: |
+          if grep -rl "extensions.bulwarkmail.org/themes" extracted/.next/static; then
+            echo "::error::the link to the theme directory is still in the browser bundle (patches/0004)"
+            exit 1
+          fi
+
       - name: Check the default theme's author and the install pictures
         run: |
-          # patches/0002. The bundle check below also fails on author:"Bulwark".
-          if ! grep -rqF 'author:"Sylli Mail"' extracted/.next/static; then
+          # patches/0002: the fallback of a theme without an author, `theme?.author ?? 'Sylli Mail'`, however it is minified.
+          # The bundle check below also fails on "Bulwark" there.
+          if ! grep -rqE 'author.{0,40}"Sylli Mail"' extracted/.next/static; then
             echo "::error::the default theme's author is not \"Sylli Mail\" in the browser bundle (patches/0002)"
             exit 1
           fi
@@ -207,6 +224,14 @@ jobs:
             done
           done
           echo "- Default theme author: Sylli Mail; install pictures: ours" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check that a paused business reads why it can't send
+        run: |
+          # patches/0003
+          if ! grep -rqF "Sending is paused for your business. Ask your admin." extracted/.next/static; then
+            echo "::error::the text for a paused business is not in the browser bundle (patches/0003)"
+            exit 1
+          fi
 
       - name: Check for "Bulwark" left in the built UI
         run: |
@@ -224,6 +249,7 @@ jobs:
             -e APP_NAME="$APP_NAME" \
             -e JMAP_SERVER_URL="https://mail.example.invalid" \
             -e SESSION_SECRET="$(openssl rand -hex 32)" \
+            -e HELP_URL="https://help.example.invalid/help" \
             -e NO_THIRD_PARTY_TRAFFIC=true \
             -e BULWARK_TELEMETRY=off \
             -e BULWARK_UPDATE_CHECK=off \
@@ -249,6 +275,9 @@ jobs:
           for f in sylli-mail-icon.svg sylli-mail-logo-light.svg sylli-mail-logo-dark.svg; do
             curl -fsS -o /dev/null "http://127.0.0.1:3000/branding/$f" || { echo "::error::/branding/$f not served"; exit 1; }
           done
+          # The Help link comes from HELP_URL alone.
+          curl -fsS http://127.0.0.1:3000/api/config | grep -qF '"helpUrl":"https://help.example.invalid/help"' \
+            || { echo "::error::/api/config does not have the help address (HELP_URL)"; exit 1; }
           # The install pictures the manifest lists are ours, at the size it says.
           curl -fsS -o manifest.json http://127.0.0.1:3000/manifest.webmanifest
           python3 - <<'PY'

@@ -1,0 +1,101 @@
+Say "Sending is paused for your business. Ask your admin." while it is.
+
+Why: when a business's sending is paused, Stalwart refuses the submission with
+"You are not authorized to create objects of this type", and the composer
+showed that under "Your message was not sent. Try again." Trying again doesn't
+help, and nobody could tell what was wrong.
+
+What: the two places that turn a failed send into words
+(lib/send-failure-message.ts for quick replies, "Send now" and rescheduling;
+components/email/composer-send-error.ts for the composer) know that answer.
+A fixed English text, not a translation: like 0002, it is ours. With a test.
+
+Applied by .github/workflows/build.yml with `git apply`; the build fails if
+it doesn't apply cleanly.
+
+diff --git a/components/email/composer-send-error.ts b/components/email/composer-send-error.ts
+index a3e911a..075294d 100644
+--- a/components/email/composer-send-error.ts
++++ b/components/email/composer-send-error.ts
+@@ -3,7 +3,7 @@ import { isServerOutage } from "@/lib/jmap/offline-hooks";
+ import { RequestTimeoutError } from "@/lib/jmap/core/errors";
+ import { RecipientsRejectedError, SendUnconfirmedError, SubmissionQuotaError, formatRejectedRecipients } from "@/lib/jmap/email-submission";
+ import { ScheduleTooLateError } from "@/lib/jmap/submission-limits";
+-import { sendFailureMessage } from "@/lib/send-failure-message";
++import { SENDING_PAUSED, isSendingPaused, sendFailureMessage } from "@/lib/send-failure-message";
+ 
+ /** Offline mode's refusals to keep a send (#523) and the text that explains each. */
+ const OFFLINE_SEND_ERRORS: Record<string, string> = {
+@@ -24,6 +24,8 @@ export function composerSendErrorToast(
+   err: unknown,
+   { t, tViewer, tOffline, tOfflineNotes }: { t: Translate; tViewer: Translate; tOffline: Translate; tOfflineNotes: Translate },
+ ): { title: string; options?: { message?: string } } {
++  // Not "Try again": that doesn't help until the pause is lifted.
++  if (isSendingPaused(err)) return { title: SENDING_PAUSED };
+   if (err instanceof RecipientsRejectedError) {
+     // Nothing went out; the message stays open here so the addresses
+     // can be fixed. The SMTP replies say why each one was refused (#1123).
+diff --git a/lib/__tests__/sending-paused.test.ts b/lib/__tests__/sending-paused.test.ts
+new file mode 100644
+index 0000000..627b837
+--- /dev/null
++++ b/lib/__tests__/sending-paused.test.ts
+@@ -0,0 +1,27 @@
++import { describe, expect, it } from 'vitest';
++import { composerSendErrorToast } from '@/components/email/composer-send-error';
++import { jmapError } from '@/lib/jmap/core/errors';
++import { rescheduleFailureToast, sendFailureMessage } from '../send-failure-message';
++
++const t = (key: string) => key;
++const all = { t, tViewer: t, tOffline: t, tOfflineNotes: t };
++const PAUSED = 'Sending is paused for your business. Ask your admin.';
++// What Stalwart 1.3.1 answers to EmailSubmission/set without the right to send.
++const refused = { type: 'forbidden', description: 'You are not authorized to create objects of this type' };
++
++describe('a business whose sending is paused', () => {
++  it('reads that, and who to ask, wherever a send fails', () => {
++    const error = jmapError(refused.description, refused);
++    expect(composerSendErrorToast(error, all)).toEqual({ title: PAUSED });
++    expect(sendFailureMessage(error, t)).toBe(PAUSED);
++    expect(rescheduleFailureToast(error, t, t)).toEqual({ title: PAUSED });
++  });
++
++  it('is not what any other refusal reads', () => {
++    for (const text of ['You are not authorized to send from this email address', 'Rate limit exceeded', '']) {
++      const error = jmapError(text, { type: 'forbidden', description: text });
++      expect(composerSendErrorToast(error, all).title).toBe('send_failed');
++      expect(sendFailureMessage(error, t)).not.toBe(PAUSED);
++    }
++  });
++});
+diff --git a/lib/send-failure-message.ts b/lib/send-failure-message.ts
+index d6de5cc..732e840 100644
+--- a/lib/send-failure-message.ts
++++ b/lib/send-failure-message.ts
+@@ -22,6 +22,18 @@ export class SendCancelledCleanupError extends Error {
+   }
+ }
+ 
++/** Sylli Mail: what everybody of a business reads while its sending is paused. */
++export const SENDING_PAUSED = 'Sending is paused for your business. Ask your admin.';
++
++/**
++ * Sylli Mail pauses a business by taking the right to send from its mailboxes.
++ * Stalwart then refuses the submission with "You are not authorized to create
++ * objects of this type", which tells nobody anything.
++ */
++export function isSendingPaused(error: unknown): boolean {
++  return error instanceof Error && /not authorized to create objects of this type/i.test(error.message);
++}
++
+ /**
+  * What to tell the user about a send (or reschedule) that failed, from the
+  * `email_composer` messages. Most errors carry the server's own description;
+@@ -40,6 +52,7 @@ export class SendCancelledCleanupError extends Error {
+  *   goes with it.
+  */
+ export function sendFailureMessage(error: unknown, t: Translate, tNotes?: Translate): string {
++  if (isSendingPaused(error)) return SENDING_PAUSED;
+   if (error instanceof SubmissionQuotaError) {
+     return error.countsRecords
+       ? t('submission_quota')
