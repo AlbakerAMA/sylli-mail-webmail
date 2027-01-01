@@ -1,0 +1,8 @@
+{
+  "about": "One pass, the same in both repos: the webmail must make exactly it, People must read it. Made-up address and secret.",
+  "secret": "an example secret that is used nowhere, 0123456789",
+  "address": "anna@bakery.example.com",
+  "made": 1798797600000,
+  "random": "000102030405060708090a0b0c0d0e0f",
+  "pass": "eyJ2IjoxLCJhdWQiOiJ0ZWFtIiwiYSI6ImFubmFAYmFrZXJ5LmV4YW1wbGUuY29tIiwidCI6MTc5ODc5NzYwMDAwMCwieCI6MTc5ODc5NzYzMDAwMCwibiI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHcifQ.m3D2lK_-tZ1HMZlSPdqDqJYPMnXDO0ZwnlzyaA2jljs"
+}

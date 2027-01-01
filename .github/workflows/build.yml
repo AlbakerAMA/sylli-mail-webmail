@@ -1,7 +1,8 @@
 # Builds ghcr.io/albakerama/sylli-mail-webmail:<bulwark tag>-sylli.<n>:
 # Bulwark's official source at an exact tag, with only our text and logo
 # changes and the patches in patches/ (hide the phone-app QR sign-in; the
-# default theme's author; what a paused business reads), our install pictures in place of Bulwark's demo ones,
+# default theme's author; what a paused business reads; no theme directory; one
+# sign-in with the team app), our install pictures in place of Bulwark's demo ones,
 # built with Bulwark's own Dockerfile, checked, then pushed.
 name: build
 
@@ -15,7 +16,7 @@ on:
       build_number:
         description: "Our build number n in <tag>-sylli.<n>"
         required: true
-        default: "1"
+        default: "2"
       replace_existing:
         description: "Push even if that image tag already exists (normally: bump the build number)"
         type: boolean
@@ -34,7 +35,7 @@ concurrency:
 env:
   # Defaults for push events (no inputs); keep in step with the inputs above.
   BULWARK_TAG: ${{ inputs.bulwark_tag || '1.26.4' }}
-  BUILD_NUMBER: ${{ inputs.build_number || '1' }}
+  BUILD_NUMBER: ${{ inputs.build_number || '2' }}
   APP_NAME: Sylli Mail
   IMAGE: ghcr.io/albakerama/sylli-mail-webmail
   BUILD_HEAP_MB: "6144"
@@ -73,9 +74,13 @@ jobs:
             git -C upstream apply "$GITHUB_WORKSPACE/$p"
           done
 
-      - name: Run Bulwark's tests for Settings > Security, Themes, the settings search, a send that fails and the help link and bar, and ours
+      - name: Run Bulwark's tests for Settings > Security, Themes, the settings search, a send that fails and the help link and bar, the side bar's apps, and ours
         run: |
           cp build/tests/help-bar.test.tsx upstream/components/org/__tests__/sylli-help-bar.test.tsx
+          mkdir -p upstream/lib/team-pass/__tests__
+          for f in team-pass-route.test.ts team-pass-frames.test.tsx team-pass-example.json; do
+            cp "build/tests/$f" "upstream/lib/team-pass/__tests__/sylli-$f"
+          done
           node_image=$(grep -m1 -oE 'node:[^ ]+@sha256:[0-9a-f]{64}' upstream/Dockerfile)
           echo "Node image: $node_image"
           docker run --rm -v "$GITHUB_WORKSPACE/upstream:/app" -w /app "$node_image" sh -c '
@@ -99,7 +104,17 @@ jobs:
               components/org/__tests__/org-announcement.test.tsx \
               components/layout/__tests__/help-links.test.tsx \
               lib/__tests__/org-announcement.test.ts \
-              lib/__tests__/config-route.test.ts'
+              lib/__tests__/config-route.test.ts \
+              lib/team-pass/__tests__/sylli-team-pass-route.test.ts \
+              lib/team-pass/__tests__/sylli-team-pass-frames.test.tsx \
+              components/layout/__tests__/inline-app-view.test.tsx \
+              components/layout/__tests__/sidebar-app-link-frames.test.tsx \
+              components/layout/__tests__/sidebar-app-state.test.tsx \
+              components/pro/__tests__/pro-sidebar-app-tab.test.tsx \
+              stores/__tests__/sidebar-app-frames-store.test.ts \
+              lib/__tests__/plugin-http-post-denied-paths.test.ts \
+              lib/__tests__/route-groups.test.ts &&
+            npm run typecheck'
 
   build:
     needs: patched-tests
@@ -233,6 +248,14 @@ jobs:
             exit 1
           fi
 
+      - name: Check that the team app can ask for a pass
+        run: |
+          # patches/0005
+          if ! grep -rqF "sylli:team-pass-answer" extracted/.next/static; then
+            echo "::error::the answer to the team app is not in the browser bundle (patches/0005)"
+            exit 1
+          fi
+
       - name: Check for "Bulwark" left in the built UI
         run: |
           python3 build/check/check_bundle.py \
@@ -250,6 +273,8 @@ jobs:
             -e JMAP_SERVER_URL="https://mail.example.invalid" \
             -e SESSION_SECRET="$(openssl rand -hex 32)" \
             -e HELP_URL="https://help.example.invalid/help" \
+            -e TEAM_APP_ORIGIN="https://team.example.invalid" \
+            -e TEAM_PASS_SECRET="$(openssl rand -hex 32)" \
             -e NO_THIRD_PARTY_TRAFFIC=true \
             -e BULWARK_TELEMETRY=off \
             -e BULWARK_UPDATE_CHECK=off \
@@ -278,6 +303,14 @@ jobs:
           # The Help link comes from HELP_URL alone.
           curl -fsS http://127.0.0.1:3000/api/config | grep -qF '"helpUrl":"https://help.example.invalid/help"' \
             || { echo "::error::/api/config does not have the help address (HELP_URL)"; exit 1; }
+          # The team app's settings are read, and nobody signed in gets no pass (patches/0005).
+          curl -fsS http://127.0.0.1:3000/api/team-pass | grep -qxF '{"origin":"https://team.example.invalid","on":true}' \
+            || { echo "::error::/api/team-pass does not say where the team app is"; exit 1; }
+          for try in "401 X-JMAP-Cookie-Slot: 0" "403 Sec-Fetch-Site: cross-site"; do
+            code=$(curl -sS -o pass.json -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H "${try#* }" -d '{}' http://127.0.0.1:3000/api/team-pass)
+            [[ "$code" == "${try%% *}" ]] && ! grep -q '"pass":"' pass.json \
+              || { echo "::error::/api/team-pass answered $code to somebody not signed in (${try#* })"; exit 1; }
+          done
           # The install pictures the manifest lists are ours, at the size it says.
           curl -fsS -o manifest.json http://127.0.0.1:3000/manifest.webmanifest
           python3 - <<'PY'

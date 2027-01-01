@@ -1,0 +1,488 @@
+One sign-in for the webmail and the operator's own team app in its side bar.
+
+Why: an app in the side bar (defaultSidebarApps in policy.json) has its own
+sign-in, so people sign in twice, and worse: who signs out of the webmail
+stays signed in to the app. The next person at that computer would see the
+first one's pages. Bulwark offers an app nothing to close that gap with.
+
+What, for one app, whose address and secret come from the environment
+(TEAM_APP_ORIGIN, TEAM_PASS_SECRET, both also known to the app's server):
+- app/api/team-pass/route.ts and lib/team-pass/make.ts: this server makes a
+  pass, "this mailbox is signed in here, now", signed with the secret, good for
+  30 seconds. It asks the mail server each time and takes the address from
+  its answer. None for app passwords, API keys, the master user and support
+  sessions, which sign in without the second factor.
+- hooks/use-team-pass.ts and lib/team-pass/client.ts: the page gives a pass to
+  the app's own frame when it asks (postMessage, that frame and that origin
+  only). Another account shown: the app's frames are made anew, at the app's own
+  address, never one a link names. An account signed out, or its session over:
+  the app's session in this browser is ended (POST <app>/api/session/end).
+- components/layout/sidebar-app-frames-host.tsx: five lines that use the hook.
+- lib/plugin-sandbox/host-api-network.ts and lib/route-groups.ts: the new route in
+  the list of routes no plugin may post to, and in the list of all routes (tests
+  of Bulwark's ask for both).
+Without the two settings nothing changes.
+
+Applied by .github/workflows/build.yml with `git apply`; the build fails if it
+doesn't apply cleanly, and if its tests (tests/team-pass-*) fail.
+
+diff --git a/app/api/team-pass/route.ts b/app/api/team-pass/route.ts
+new file mode 100644
+index 0000000..50e41dd
+--- /dev/null
++++ b/app/api/team-pass/route.ts
+@@ -0,0 +1,75 @@
++import { cookies } from 'next/headers';
++import { NextRequest, NextResponse } from 'next/server';
++import { configManager } from '@/lib/admin/config-manager';
++import { resolveTrustedJmapUrl } from '@/lib/admin/jmap-servers';
++import { noStore } from '@/lib/api/no-store';
++import { loginClientAddress } from '@/lib/auth/client-address';
++import { SLOT_HEADER } from '@/lib/auth/slot-account';
++import { fetchJmapSessionIdentity, JmapAuthVerificationError } from '@/lib/auth/verify-jmap-auth';
++import { isSupportSession } from '@/lib/impersonation/support-credential';
++import { logger } from '@/lib/logger';
++import { rejectCrossOriginRequest } from '@/lib/security/same-origin';
++import { accountSlotFromBody, stalwartCredentialsOfSlot } from '@/lib/stalwart/credentials';
++import { configuredJmapServerUrl } from '@/lib/stalwart/upstream';
++import { makeTeamPass, teamPassConfig } from '@/lib/team-pass/make';
++
++export const dynamic = 'force-dynamic';
++
++const no = (status: number) => NextResponse.json({ pass: null }, { status });
++
++/**
++ * A password the mail server takes without the second factor: an app password
++ * (`app_...`), an API key, or the master user's (`mailbox%master`). What signs
++ * in with one never gave the code, so it gets no pass: the team app's own form
++ * asks. A normal password that happens to begin like one gets the form too.
++ */
++function withoutSecondFactor(authHeader: string): boolean {
++  const [scheme, value = ''] = authHeader.split(/\s+/);
++  if (!/^basic$/i.test(scheme)) return /^api_/i.test(value);
++  const login = Buffer.from(value, 'base64').toString('utf8');
++  const colon = login.indexOf(':');
++  return colon < 0 || login.slice(0, colon).includes('%') || /^(?:app|api)_/i.test(login.slice(colon + 1));
++}
++
++/** Where the team app is, and whether passes are on. Nothing secret: the side bar names the same address. */
++export const GET = noStore(async () => {
++  const config = teamPassConfig();
++  if (config?.weak) logger.warn('TEAM_PASS_SECRET is too short (at least 32 characters): no passes for the team app');
++  return NextResponse.json({ origin: config?.origin ?? null, on: !!config?.secret });
++});
++
++/**
++ * POST: a pass for the mailbox of the account the page names (its cookie slot).
++ * Asks the mail server each time, never a remembered answer, and takes the
++ * address from its answer. No answer or a refusal: no pass.
++ */
++export const POST = noStore(async (request: NextRequest) => {
++  const crossOrigin = rejectCrossOriginRequest(request);
++  if (crossOrigin) return crossOrigin;
++  const secret = teamPassConfig()?.secret;
++  if (!secret) return no(404);
++
++  const named = request.headers.get(SLOT_HEADER);
++  const slot = named !== null && /^\d{1,3}$/.test(named) ? accountSlotFromBody(Number(named)) : null;
++  if (slot === null) return no(400);
++
++  const made = Date.now();
++  await configManager.ensureLoaded();
++  const credentials = await stalwartCredentialsOfSlot(await cookies(), slot, request);
++  if (!credentials) return no(401);
++  // Only the mailboxes of our own mail server: another one could name any address.
++  if (!credentials.trusted || !resolveTrustedJmapUrl(credentials.serverUrl, configuredJmapServerUrl(), [])) return no(403);
++  if (withoutSecondFactor(credentials.authHeader) || await isSupportSession(() => cookies(), credentials)) return no(403);
++
++  try {
++    const { address } = await fetchJmapSessionIdentity(credentials.serverUrl, credentials.authHeader, {
++      trusted: true,
++      clientIp: loginClientAddress(request, credentials.serverUrl),
++    });
++    return address ? NextResponse.json({ pass: makeTeamPass(secret, address, made) }) : no(403);
++  } catch (error) {
++    const refused = error instanceof JmapAuthVerificationError && error.status === 401;
++    if (!refused) logger.warn('No pass for the team app: the mail server did not answer');
++    return no(refused ? 401 : 503);
++  }
++});
+diff --git a/components/layout/sidebar-app-frames-host.tsx b/components/layout/sidebar-app-frames-host.tsx
+index 7d7da19..05910b9 100644
+--- a/components/layout/sidebar-app-frames-host.tsx
++++ b/components/layout/sidebar-app-frames-host.tsx
+@@ -5,6 +5,7 @@ import { cn } from '@/lib/cn';
+ import { useManagedSidebarApps, useResolvedSidebarApps } from '@/hooks/use-resolved-sidebar-apps';
+ import { useStrictestDevices } from '@/hooks/use-device-policy';
+ import { quietWhileTyping, useQuietFrames } from '@/hooks/use-quiet-frames';
++import { useTeamPass } from '@/hooks/use-team-pass';
+ import { useViewportBox } from '@/hooks/use-viewport-box';
+ import { appFrameRights } from '@/lib/sidebar-apps';
+ import { useAuthStore } from '@/stores/auth-store';
+@@ -92,6 +93,7 @@ export function SidebarAppFramesHost() {
+   const resolvedApps = useResolvedSidebarApps();
+   const downloadsOff = useStrictestDevices().noDownloads;
+   const frameRefs = useRef(new Map<string, HTMLIFrameElement>());
++  const team = useTeamPass(frameRefs);
+   /** Each app's frame element as last made, to tell a new frame from a render. */
+   const made = useRef(new Map<string, HTMLIFrameElement>());
+ 
+@@ -198,7 +200,7 @@ export function SidebarAppFramesHost() {
+       if (!frames.some((f) => f.id === appId)) visits.current.delete(appId);
+     }
+     for (const app of frames) {
+-      const src = app.src ?? app.url;
++      const src = team.startOf(app);
+       const before = visits.current.get(app.id);
+       visits.current.set(app.id, { src, visit: app.visit });
+       if (!before || (before.visit === app.visit && before.src === src)) continue;
+@@ -264,9 +266,10 @@ export function SidebarAppFramesHost() {
+       {/* By id, not by when they were opened: React moves nodes to follow the list's
+           order, and a frame that moves in the page loads again. */}
+       {[...frames].sort((a, b) => (a.id < b.id ? -1 : 1)).map((app) => {
++        if (team.waits(app)) return null;
+         const rights = appFrameRights(app, managedApps, { downloadsOff });
+         return (
+-          <FramePlace key={app.id} appId={app.id} slot={shown.find((place) => place.appId === app.id)?.slot ?? null}>
++          <FramePlace key={team.keyOf(app)} appId={app.id} slot={shown.find((place) => place.appId === app.id)?.slot ?? null}>
+             <iframe
+               ref={(el) => {
+                 if (!el) {
+@@ -281,7 +284,7 @@ export function SidebarAppFramesHost() {
+                 made.current.set(app.id, el);
+                 listen(app.id);
+               }}
+-              src={app.src ?? app.url}
++              src={team.startOf(app)}
+               title={app.name}
+               className={cn('absolute inset-0 w-full h-full border-0', !loadedAppIds.has(app.id) && 'invisible')}
+               sandbox={rights.sandbox}
+diff --git a/hooks/use-team-pass.ts b/hooks/use-team-pass.ts
+new file mode 100644
+index 0000000..f06ba24
+--- /dev/null
++++ b/hooks/use-team-pass.ts
+@@ -0,0 +1,144 @@
++'use client';
++
++import { useEffect, useRef, useState, type RefObject } from 'react';
++import { usePathname } from 'next/navigation';
++import { useManagedSidebarApps } from '@/hooks/use-resolved-sidebar-apps';
++import { ANSWER, ASK, endTeamSession, knownTeamApp, markTeamOpen, passOfShownAccount, teamApp, teamMayBeOpen } from '@/lib/team-pass/client';
++import { useAccountStore } from '@/stores/account-store';
++import { useAuthStore } from '@/stores/auth-store';
++import { useSidebarAppFramesStore, type LiveAppFrame } from '@/stores/sidebar-app-frames-store';
++
++/** How long the team app's frames wait for its sign-out. */
++const END_WAIT_MS = 5_000;
++/**
++ * On the sign-in page, one after the other: at once, and again when a pass that was still on its way has been used.
++ * The rest only when those failed.
++ */
++const SIGNED_OUT_TRIES_MS = [0, 3_000, 15_000, 30_000, 60_000];
++const ASK_AGAIN_MS = 30_000;
++
++const originOf = (url: string) => {
++  try { return new URL(url).origin; } catch { return null; }
++};
++
++/** The accounts signed in, by id. */
++const signedInAccounts = () =>
++  useAuthStore.getState().isAuthenticated
++    ? useAccountStore.getState().accounts.filter((a) => !a.awaitingSignIn).map((a) => a.id)
++    : [];
++
++/**
++ * One sign-in for the webmail and the operator's team app in its side bar:
++ * - answers the app's page when it asks for a pass, and only it;
++ * - gives its frames a new document when another account is shown, always from
++ *   the app's own address, whose page shows nothing until its pass is checked;
++ * - ends its session when an account signs out here, for whatever reason.
++ *
++ * For SidebarAppFramesHost: what its frames are keyed by, where they start,
++ * and which must wait.
++ */
++export function useTeamPass(frames: RefObject<Map<string, HTMLIFrameElement>>) {
++  const managedApps = useManagedSidebarApps();
++  const signedIn = useAuthStore((s) => s.isAuthenticated);
++  const account = useAuthStore((s) => s.activeAccountId);
++  const onSignInPage = /\/login\/?$/.test(usePathname() ?? '');
++  const [team, setTeam] = useState(knownTeamApp);
++  const [round, setRound] = useState(0);
++  const [ending, setEnding] = useState(0);
++
++  // Where the app is: asked at the sign-in, and until it is known.
++  useEffect(() => {
++    if (!signedIn || team) return;
++    let over = false;
++    const ask = () => void teamApp().then((t) => { if (t && !over) setTeam(t); });
++    ask();
++    const timer = setInterval(ask, ASK_AGAIN_MS);
++    return () => { over = true; clearInterval(timer); };
++  }, [signedIn, team]);
++
++  useEffect(() => {
++    if (signedIn) markTeamOpen(!team || team.on);
++  }, [signedIn, team]);
++
++  // An account gone from those signed in, this page's sign-out or the session's own end.
++  useEffect(() => {
++    let over = false;
++    let before = signedInAccounts();
++    const look = () => {
++      const now = signedInAccounts();
++      const gone = before.some((id) => !now.includes(id));
++      before = now;
++      const at = knownTeamApp();
++      if (!gone || !at?.on || !at.origin) return;
++      setEnding((n) => n + 1);
++      void Promise.race([endTeamSession(at.origin), new Promise((done) => setTimeout(done, END_WAIT_MS))]).then(() => {
++        if (over) return;
++        setRound((n) => n + 1);
++        setEnding((n) => n - 1);
++      });
++    };
++    const stop = [useAuthStore.subscribe(look), useAccountStore.subscribe(look)];
++    return () => { over = true; stop.forEach((s) => s()); };
++  }, []);
++
++  // What ended without a page, or couldn't be told: on the sign-in page, where nobody is signed in.
++  useEffect(() => {
++    if (signedIn || !onSignInPage || !teamMayBeOpen()) return;
++    let timer: ReturnType<typeof setTimeout>;
++    let over = false;
++    const attempt = async (n: number) => {
++      const at = await teamApp();
++      if (over || (at && !at.on)) return;
++      const done = !!at?.origin && await endTeamSession(at.origin);
++      if (over) return;
++      if (done && n > 0) return markTeamOpen(false);
++      const next = SIGNED_OUT_TRIES_MS[n + 1];
++      if (next !== undefined) timer = setTimeout(() => void attempt(n + 1), next);
++    };
++    timer = setTimeout(() => void attempt(0), SIGNED_OUT_TRIES_MS[0]);
++    return () => { over = true; clearTimeout(timer); };
++  }, [signedIn, onSignInPage]);
++
++  // Unknown yet: as if it were on, for the operator's apps.
++  const isTeam = (app: LiveAppFrame) =>
++    team ? team.on && originOf(app.url) === team.origin : managedApps.some((a) => a.id === app.id);
++  const keyOf = (app: LiveAppFrame) => (isTeam(app) ? `${app.id} ${account ?? ''} ${round}` : app.id);
++
++  // What an app said of its count, it said of the account shown before.
++  const shownFor = useRef(`${account} ${round}`);
++  useEffect(() => {
++    const now = `${account} ${round}`;
++    if (shownFor.current === now) return;
++    shownFor.current = now;
++    const store = useSidebarAppFramesStore.getState();
++    for (const app of store.frames) if (team?.on && originOf(app.url) === team.origin) store.setBadge(app.id, null);
++  }, [account, round, team]);
++
++  useEffect(() => {
++    const onMessage = async (event: MessageEvent) => {
++      const ask = event.data as { type?: unknown; version?: unknown; nonce?: unknown } | null;
++      if (!ask || typeof ask !== 'object' || ask.type !== ASK || ask.version !== 1) return;
++      const { nonce } = ask;
++      if (typeof nonce !== 'string' || !/^[\w-]{16,64}$/.test(nonce)) return;
++      const source = event.source as Window | null;
++      const app = managedApps.find((a) => source && frames.current.get(a.id)?.contentWindow === source);
++      if (!app || originOf(app.url) !== event.origin) return;
++      const at = await teamApp();
++      // Exactly the configured address, and nobody else: not another app of the side bar either.
++      if (!at || at.origin !== event.origin) return;
++      const pass = at.on ? await passOfShownAccount() : null;
++      if (frames.current.get(app.id)?.contentWindow !== source) return;
++      source!.postMessage({ type: ANSWER, version: 1, nonce, ...(pass ? { pass } : at.on ? {} : { off: true }) }, event.origin);
++    };
++    window.addEventListener('message', onMessage);
++    return () => window.removeEventListener('message', onMessage);
++  }, [managedApps, frames]);
++
++  return {
++    keyOf,
++    /** Its own address, never one a link names: that page would show whoever signed in there last. */
++    startOf: (app: LiveAppFrame) => (isTeam(app) && team?.on ? app.url : app.src ?? app.url),
++    /** For the sign-out, and a link for knowing whose it is. */
++    waits: (app: LiveAppFrame) => isTeam(app) && (ending > 0 || (!team && !!app.src)),
++  };
++}
+diff --git a/lib/plugin-sandbox/host-api-network.ts b/lib/plugin-sandbox/host-api-network.ts
+index 3187d2c..58d7d46 100644
+--- a/lib/plugin-sandbox/host-api-network.ts
++++ b/lib/plugin-sandbox/host-api-network.ts
+@@ -69,7 +69,7 @@ export const WEBMAIL_API_ROUTES: ReadonlySet<string> = new Set([
+   'account', 'account-archive', 'admin', 'auth', 'bimi', 'booking-pages', 'caldav', 'config', 'connector', 'dev-jmap',
+   'devices', 'errors', 'favicon', 'fetch-ical', 'health', 'inline-image', 'meeting-polls', 'metrics', 'notification-badge', 'offline',
+   'og-image', 'plugin-approval-status', 'plugin-proxy', 'plugin-secrets', 'plugin-signing-pubkey', 'plugins', 'policy',
+-  'push', 'pwa-icon', 'pwa-screenshot', 'ready', 'remote-content', 'settings', 'setup', 'system', 'translate', 'version',
++  'push', 'pwa-icon', 'pwa-screenshot', 'ready', 'remote-content', 'settings', 'setup', 'system', 'team-pass', 'translate', 'version',
+   'webdav', 'wkd-lookup', 'wopi',
+ ]);
+ 
+diff --git a/lib/route-groups.ts b/lib/route-groups.ts
+index 3b2cc51..8cbb7d9 100644
+--- a/lib/route-groups.ts
++++ b/lib/route-groups.ts
+@@ -14,7 +14,7 @@ export const API_GROUPS: readonly string[] = [
+   'connector', 'dev-jmap', 'devices', 'errors', 'favicon', 'fetch-ical', 'health', 'inline-image', 'meeting-polls', 'metrics', 'notification-badge',
+   'offline', 'og-image', 'plugin-approval-status', 'plugin-proxy', 'plugin-secrets', 'plugin-signing-pubkey',
+   'plugins', 'policy', 'push', 'pwa-icon', 'pwa-screenshot', 'ready', 'remote-content', 'settings', 'setup', 'system',
+-  'translate', 'version', 'webdav', 'wkd-lookup', 'wopi',
++  'team-pass', 'translate', 'version', 'webdav', 'wkd-lookup', 'wopi',
+ ];
+ 
+ /** The page areas under app/(main)/[locale], plus the pages outside it. */
+diff --git a/lib/team-pass/client.ts b/lib/team-pass/client.ts
+new file mode 100644
+index 0000000..925d675
+--- /dev/null
++++ b/lib/team-pass/client.ts
+@@ -0,0 +1,96 @@
++import { SLOT_HEADER } from '@/lib/auth/slot-account';
++import { apiFetch } from '@/lib/browser-navigation';
++import { useAccountStore } from '@/stores/account-store';
++import { useAuthStore } from '@/stores/auth-store';
++
++/** The page's half of the passes for the operator's team app (make.ts). */
++
++/** What the team app's page asks with, and what it is answered with. */
++export const ASK = 'sylli:team-pass';
++export const ANSWER = 'sylli:team-pass-answer';
++
++export interface TeamApp {
++  /** The team app's origin, or null without one. */
++  origin: string | null;
++  /** Off: no passes, no sign-outs, everything as without this patch. */
++  on: boolean;
++}
++
++let known: TeamApp | null = null;
++let asking: Promise<TeamApp | null> | null = null;
++
++/** As far as this page has heard; null before. */
++export const knownTeamApp = () => known;
++export const forgetTeamApp = () => { known = asking = null; };
++
++/** Where the team app is. Asked once per page, again after a failure (null). */
++export function teamApp(): Promise<TeamApp | null> {
++  if (known) return Promise.resolve(known);
++  asking ??= (async () => {
++    try {
++      const response = await apiFetch('/api/team-pass');
++      const answer = response.ok ? await response.json() as Partial<TeamApp> : null;
++      if (!answer) return null;
++      const origin = typeof answer.origin === 'string' ? answer.origin : null;
++      known = { origin, on: !!origin && answer.on === true };
++      return known;
++    } catch {
++      return null;
++    } finally {
++      asking = null;
++    }
++  })();
++  return asking;
++}
++
++async function requestPass(slot: number): Promise<{ pass: string | null; refused: boolean }> {
++  try {
++    const response = await apiFetch('/api/team-pass', {
++      method: 'POST',
++      headers: { 'Content-Type': 'application/json', [SLOT_HEADER]: String(slot) },
++      body: '{}',
++    });
++    const answer = response.ok ? await response.json() as { pass?: unknown } : null;
++    return { pass: typeof answer?.pass === 'string' ? answer.pass : null, refused: response.status === 401 };
++  } catch {
++    return { pass: null, refused: false };
++  }
++}
++
++/** A pass for the account this page shows, or null: nobody signed in, no answer, or another account by now. */
++export async function passOfShownAccount(): Promise<string | null> {
++  const shown = () => (useAuthStore.getState().isAuthenticated ? useAuthStore.getState().activeAccountId : null);
++  const id = shown();
++  const account = id ? useAccountStore.getState().getAccountById(id) : undefined;
++  if (!id || !account || account.awaitingSignIn || account.impersonated) return null;
++  let { pass, refused } = await requestPass(account.cookieSlot);
++  // An access token ends after a while and is renewed when it is used next. This may be that time.
++  if (refused && account.authMode === 'oauth' && await useAuthStore.getState().refreshAccessToken({ accountId: id })) {
++    ({ pass, refused } = await requestPass(account.cookieSlot));
++  }
++  return shown() === id ? pass : null;
++}
++
++/** Ends the team app's session in this browser. True once its server said so. */
++export async function endTeamSession(origin: string): Promise<boolean> {
++  try {
++    // keepalive: a sign-out leaves this page at once. No body and no header of ours, so the browser asks nothing first.
++    const response = await fetch(`${origin}/api/session/end`, { method: 'POST', credentials: 'include', keepalive: true });
++    return response.ok;
++  } catch {
++    return false;
++  }
++}
++
++// Set while somebody is signed in to the webmail in this browser, and taken away only once the team app is known to
++// be signed out. What ended without this page (the browser closed, no network) is made up for on the sign-in page.
++const MARK = 'sylli:team-open';
++export function markTeamOpen(open: boolean): void {
++  try {
++    if (open) localStorage.setItem(MARK, '1');
++    else localStorage.removeItem(MARK);
++  } catch { /* no storage: the sign-out itself still asks */ }
++}
++export function teamMayBeOpen(): boolean {
++  try { return localStorage.getItem(MARK) !== null; } catch { return false; }
++}
+diff --git a/lib/team-pass/make.ts b/lib/team-pass/make.ts
+new file mode 100644
+index 0000000..688c71e
+--- /dev/null
++++ b/lib/team-pass/make.ts
+@@ -0,0 +1,45 @@
++import { createHmac, randomBytes } from 'node:crypto';
++
++/**
++ * The pass that says "this mailbox is signed in to the webmail in this browser,
++ * now", for the operator's own team app in the side bar. That app's server
++ * checks it with the same secret, takes it once and within its 30 seconds.
++ *
++ * `<payload>.<mac>`: the payload is base64url JSON with its keys in this order,
++ * the mac HMAC-SHA256 of the payload's text, base64url. Both sides test the
++ * same example, so neither can change it alone.
++ */
++export const PASS_MS = 30_000;
++const MIN_SECRET = 32;
++
++export interface TeamPassConfig {
++  /** The team app's origin, exactly: who may ask for a pass. */
++  origin: string;
++  /** Null: no passes, and the team app's own sign-in form asks. */
++  secret: string | null;
++  /** The secret is set but too short to be one. Passes stay off. */
++  weak: boolean;
++}
++
++/** From TEAM_APP_ORIGIN and TEAM_PASS_SECRET; null without a usable origin. */
++export function teamPassConfig(env: Record<string, string | undefined> = process.env): TeamPassConfig | null {
++  let origin: string;
++  try {
++    const url = new URL((env.TEAM_APP_ORIGIN ?? '').trim());
++    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
++    origin = url.origin;
++  } catch {
++    return null;
++  }
++  const secret = (env.TEAM_PASS_SECRET ?? '').trim();
++  const weak = secret.length > 0 && secret.length < MIN_SECRET;
++  return { origin, secret: secret && !weak ? secret : null, weak };
++}
++
++/** `made`: taken before the mail server was asked, so a sign-out or a new password in between is the later one. */
++export function makeTeamPass(secret: string, address: string, made: number, random: Buffer = randomBytes(16)): string {
++  const payload = Buffer.from(
++    JSON.stringify({ v: 1, aud: 'team', a: address, t: made, x: made + PASS_MS, n: random.toString('base64url') }),
++  ).toString('base64url');
++  return `${payload}.${createHmac('sha256', secret).update(payload).digest('base64url')}`;
++}

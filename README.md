@@ -1,7 +1,7 @@
 # sylli-mail-webmail
 
 The webmail of **Sylli Mail** is [Bulwark Webmail](https://github.com/bulwarkmail/webmail)
-(GNU AGPL-3.0), built from Bulwark's official source with **text and logo changes and four small patches**:
+(GNU AGPL-3.0), built from Bulwark's official source with **text and logo changes and five small patches**:
 
 1. In Bulwark's UI text files (`locales/*/common.json` and `locales/*/plain.json`), the product name
    "Bulwark Webmail", "Bulwark Mail" and "Bulwark" becomes "Sylli Mail" ([`rebrand/rebrand.py`](rebrand/rebrand.py)).
@@ -23,12 +23,15 @@ The webmail of **Sylli Mail** is [Bulwark Webmail](https://github.com/bulwarkmai
 6. A fourth patch, [`patches/0004-no-theme-directory-card.patch`](patches/0004-no-theme-directory-card.patch)
    (1 file and its test), leaves out the last card of the theme list, a link to Bulwark's theme directory with "Ask your
    administrator to add more". We don't offer that directory, and no Bulwark setting hides the card.
+7. A fifth patch, [`patches/0005-one-sign-in-team-app.patch`](patches/0005-one-sign-in-team-app.patch)
+   (4 new files, and a few lines in 3), gives the webmail and one app of its side bar a single sign-in and a single
+   sign-out. Without the two settings of [One sign-in with a team app](#one-sign-in-with-a-team-app) it does nothing.
 
 No other program code is changed. Bulwark's own `Dockerfile` builds the image, unmodified. This repository holds
 everything needed to rebuild the image, as the AGPL asks: the build workflow, the rebrand script and its lists,
 the patches, the logos and the install pictures.
 
-The image: `ghcr.io/albakerama/sylli-mail-webmail:<bulwark version>-sylli.<n>`, for example `1.26.4-sylli.1`.
+The image: `ghcr.io/albakerama/sylli-mail-webmail:<bulwark version>-sylli.<n>`, for example `1.26.4-sylli.2`.
 
 ## What stays "Bulwark", and why
 
@@ -65,13 +68,14 @@ is checked for every release, not assumed.
    `public/screenshot-*.png`;
 4. applies `patches/*.patch` with `git apply` and stops if one doesn't apply cleanly. A separate job applies the
    patches and runs Bulwark's own unit tests for Settings > Security, Themes, the settings search, a send that fails and the
-   help link and bar, and our own [`tests/help-bar.test.tsx`](tests/help-bar.test.tsx); the image is built only if they pass;
+   help link and bar, the side bar's apps, and our own in [`tests/`](tests/), then Bulwark's typecheck; the image is built
+   only if they pass;
 5. `docker build` with Bulwark's `Dockerfile` (`GIT_COMMIT` = the upstream commit);
 6. checks that the phone-app QR sign-in and the link to the theme directory are not in the browser code, that the default theme's author is
    "Sylli Mail", that every install picture in the image is ours, and checks the built UI for "Bulwark" (above);
 7. smoke test: starts the image with the settings below and checks that the sign-in page answers 200 and shows
-   our name, that the help address reaches the browser, and that the manifest lists our install pictures at the right sizes;
-8. pushes `ghcr.io/albakerama/sylli-mail-webmail:<tag>-sylli.<n>` (input `build_number`, default `1`) and writes
+   our name, that the help address reaches the browser, that nobody gets a pass for the team app without signing in, and that the manifest lists our install pictures at the right sizes;
+8. pushes `ghcr.io/albakerama/sylli-mail-webmail:<tag>-sylli.<n>` (input `build_number`, default `2`) and writes
    the digest in the run's summary. An existing tag is never replaced unless `replace_existing` is set.
 
 ### Rebuild for a new Bulwark release
@@ -82,7 +86,10 @@ is checked for every release, not assumed.
    places Settings > Security renders `LinkDeviceSection`, its import and its settings-search entry. 0002: the
    fallback of `theme?.author` in `components/settings/themes-settings.tsx`. 0003: the first lines of
    `sendFailureMessage` and `composerSendErrorToast`. 0004: the card `MoreThemes` in
-   `components/settings/themes-settings.tsx`, which 0002 changes too.
+   `components/settings/themes-settings.tsx`, which 0002 changes too. 0005: new files but for five lines in
+   `components/layout/sidebar-app-frames-host.tsx` (the hook; where a frame starts, twice; its React key; which one waits)
+   and a name in `WEBMAIL_API_ROUTES` and in `API_GROUPS`. What it leans on: `stalwartCredentialsOfSlot`, `fetchJmapSessionIdentity`,
+   `isSupportSession`, and that a sign-out takes the account from `account-store` or sets `isAuthenticated` to false.
 3. If the rebrand step warns about a keep-key that no longer exists, or the check lists new "Bulwark" text,
    classify it: rename it (nothing to do: it's renamed unless listed), keep it (add the key to
    `rebrand/keep-keys.txt` if it's about Bulwark's apps), or allow it with a reason in
@@ -142,6 +149,29 @@ Two Bulwark settings lead people to help pages of your own; neither needs a patc
 ```
 
 [`tests/help-bar.test.tsx`](tests/help-bar.test.tsx) checks all this on every build.
+
+### One sign-in with a team app
+
+Patch 0005 signs people in to one app of the side bar, an app of your own, and out of it with the webmail. Two settings,
+both also known to the app's server; without the secret the app shows its own sign-in form, as it would without the patch:
+
+```env
+TEAM_APP_ORIGIN=https://team.example.com
+TEAM_PASS_SECRET=<openssl rand -hex 32>
+```
+
+- The app is in `defaultSidebarApps` of `policy.json` with `"openMode": "inline"`. Its address there is a page that shows
+  nothing of anybody until it has a pass; each frame starts at it, also when a link to the app is opened.
+- That page sends its parent `{type: "sylli:team-pass", version: 1, nonce}` (a nonce of 16 to 64 letters, digits, `-` or `_`) and
+  gets `{type: "sylli:team-pass-answer", version: 1, nonce}` with `pass`, with `off: true` (no secret here), or with neither (no
+  pass: nobody signed in, the mail server didn't answer, or a sign-in without the second factor).
+- The pass is `<payload>.<mac>`: base64url JSON `{v, aud, a, t, x, n}` (1, `team`, the address, made and over in milliseconds,
+  128 random bits) and its HMAC-SHA256 with the secret. The app's server checks it, and takes each one once.
+  [`tests/team-pass-example.json`](tests/team-pass-example.json) is one, for the app's own tests.
+- When an account signs out of the webmail, or its session ends, the page calls `POST <app>/api/session/end` with the app's cookie.
+  The app answers the webmail's origin (CORS, with credentials) and ends that session. With `NO_THIRD_PARTY_TRAFFIC=true` the
+  browser may call it only because the app is in `policy.json`. The app has to be on the same site as the webmail
+  (`mail.example.com` and `team.example.com`), or the browser keeps the cookie back.
 
 ## Logo
 
